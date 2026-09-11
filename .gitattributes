@@ -1,0 +1,11 @@
+* text=auto
+
+# Markdown 明确用 LF（文档类文件跨平台更稳）
+*.md   text eol=lf
+*.json text eol=lf
+
+# 二进制文件不转换
+*.png  binary
+*.jpg  binary
+*.pdf  binary
+*.docx binary
