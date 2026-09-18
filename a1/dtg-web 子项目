@@ -1,0 +1,152 @@
+dtg-web 子项目
+一、前端应用（3 个）
+子项目
+路径
+技术栈
+说明
+clientapp
+clientapp/
+Angular 19 + TypeScript + esbuild
+主前端应用。包含三个子项目：webapp（主站点）、web-common（公共组件库）、business-common（业务公共组件库）。是用户日常使用的投研平台界面
+liteapp
+liteapp/
+Vue 2 + Element UI + Tailwind CSS
+轻量级移动端应用。手机端访问的简化版页面，用于移动设备浏览投研内容
+broker-app
+broker/broker-app/
+Vue 2 + Element UI
+券商管理应用。独立的券商评分管理系统前端，配合后端 brokersrv 使用
+二、Node.js 后端服务（3 个）
+子项目
+路径
+技术栈
+说明
+nodeserver
+nodeserver/app/
+Node.js + Express + TypeScript
+核心 Node.js 后端。这是最大的后端服务，通过不同的启动脚本运行多个独立进程：API 服务（app.ts）、SSO 认证（app-sso.ts）、下载服务（app-download.ts）、AI 助手（app-ai-copilot.ts）、股价推送（socket-server.ts）、消息中心（msg-center.ts）、权益 MVPCT（app-equity-mvpct.ts）、券商评分（app-broker-scoring.ts）、TAI 数据库 AI（app-taidb-ai-srv.ts）等
+nodeserver-v18
+nodeserver-v18/app/
+Node.js 18 + Express
+V3 API 专用服务。专门处理 /api/v3/ 路径的请求，使用 Node.js 18 运行时
+simulated-portfolio
+simulated-portfolio/
+Node.js + TypeScript + Express
+模拟组合回测服务。包含三个子模块：回测引擎（backtesting/）、清算服务（clearing/）、API 接口（api/），用于模拟投资组合的表现计算
+三、Python 后端服务（4 个）
+子项目
+路径
+技术栈
+说明
+serverapp
+serverapp/
+Python 3.6 + Tornado
+投研内容服务。通过不同入口脚本运行多个微服务：文章服务（article_server.py）、资产服务（asset_server.py）、认证服务（auth_service_server.py）、宏观指标（macro_index_server.py）、宏观概览（macro_overview_server.py）、宏观框架（macro_frame_server.py）、宏观专题（macro_subject_server.py）、搜索服务（search_server.py）、数据日志（data_journal_server.py）、页面服务（page_server.py）、OSS 服务（oss_server.py）、Ceph 存储（ceph_server.py）
+search-api
+search-api/
+Python + FastAPI + jieba + BM25
+全文搜索 API。独立的搜索服务，使用结巴分词和 BM25 排序算法实现中文全文检索
+screenshot
+screenshot/
+Python + Selenium + ChromeDriver
+截图服务。用 Selenium 控制浏览器对网页截图，生成报告封面图等
+timeserv
+timeserv/
+Python
+时间服务。轻量级时间查询服务
+mock_serv
+mock_serv/
+Python
+Mock 模拟服务。开发环境用的模拟后端接口，便于前端独立开发调试
+四、管理后台（1 个）
+子项目
+路径
+技术栈
+说明
+admin (webadmin)
+admin/webadmin/
+Python + Django
+后台管理系统。管理员维护用户、权限、报告等数据的界面，连接多个数据库（web_portal、web_report、xinping、equity、bond_data、tkcalendar 等）
+五、认证与工具服务（3 个）
+子项目
+路径
+技术栈
+说明
+sso
+sso/
+静态 HTML/JS
+SSO 单点登录页面集。包含多个子系统的登录入口页：ai-copilot（AI 助手）、deepsearch（深度研究）、km（知识管理）、fund-km（基金知识）、ics、portal（门户）、tkamcapp、uniform-access（统一访问入口）、preload（预加载）、util（工具）
+puppeteer
+puppeteer/app/
+Node.js + Puppeteer
+无头浏览器自动化服务。运行多个进程：网页截图（app.js）、PDF 下载（download.js）、深度研究截图（app-deep-research.js）
+thumbnail
+thumbnail/app/
+Node.js
+缩略图生成服务。为报告和图片生成缩略图
+六、Mock/测试服务（2 个）
+子项目
+路径
+技术栈
+说明
+mock-ldap
+mock-ldap/
+Python
+Mock LDAP 服务。模拟 LDAP 目录服务（Lightweight Directory Access Protocol，轻量目录访问协议），用于开发测试企业用户登录
+mock-price-server
+mock-price-server/
+Node.js
+Mock 行情服务。模拟实时股价推送，用于前端开发测试行情展示
+七、基础设施与配置（5 个）
+子项目
+路径
+说明
+db
+db/
+数据库脚本目录。包含建表和初始化 SQL 脚本：db.sql（主库）、equity.sql（权益库）、report.sql（报告库）、xinping.sql（信评库）
+unityConfig
+unityConfig/
+统一配置目录。包含 api/（90 个 API 配置文件）和 common/（12 个公共配置文件），集中管理各服务的接口配置
+submodule
+submodule/
+Git 子模块目录。包含 httpproxy（HTTP 代理）和 jwtserv（JWT 服务）两个 Git submodule
+denoserver
+denoserver/
+Deno 服务器（实验性）。基于 Deno 运行时的服务，含 Dockerfile 和镜像源配置
+nodejs
+nodejs/
+Node.js 工具库。辅助工具脚本
+八、前端工具与第三方集成（3 个）
+子项目
+路径
+说明
+mobile
+mobile/
+移动端工具脚本。包含 dtg.html、dtg.js、util.js，用于移动端页面跳转和工具函数
+third-part
+third-part/preview/stock-announcement/
+第三方预览组件。股票公告预览的前端组件（index.html + index.js + util.js）
+co2co
+co2co/llm/modelcontextprotocol/typescript-sdk/
+MCP TypeScript SDK。Model Context Protocol（模型上下文协议）的 TypeScript SDK 客户端实现，用于 AI 大模型工具调用
+九、其他（2 个）
+子项目
+路径
+说明
+ai-platform
+ai-platform/
+AI 平台配置（仅含 package-lock.json，疑似占位或待开发）
+knowledge-engineering
+knowledge-engineering/
+知识工程目录（当前为空目录，预留）
+
+汇总统计
+共计 22 个子项目，其中：
+- 前端应用 3 个（Angular 1 + Vue 2）
+- Node.js 后端 3 个
+- Python 后端 5 个（含 Mock 服务）
+- 管理后台 1 个
+- 认证与工具服务 3 个
+- Mock/测试服务 2 个
+- 基础设施与配置 5 个
+这些子项目通过 Docker 容器化部署，由 Nginx 统一网关路由分发，构成完整的统一投研平台。

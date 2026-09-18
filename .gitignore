@@ -1,0 +1,32 @@
+# 依赖目录
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+
+# 环境变量（只提交模板，不提交真实配置）
+.env
+*.env.local
+
+# 运行期数据（体积大且可重建）
+storage/uploads/*
+storage/parsed/*
+storage/index/*
+storage/logs/*
+storage/tmp/*
+!storage/**/.gitkeep
+
+# 构建产物
+dist/
+build/
+*.egg-info/
+
+# 日志与临时文件
+*.log
+*.tmp
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,29 @@
+# deploy/docker-compose.yml —— 本地开发容器编排：只启动 MySQL，前后端在宿主机直接运行。
+# 用法（在项目根目录执行）：docker compose -f deploy/docker-compose.yml up -d
+# 说明：镜像版本 8.4 与本机原生 MySQL 8.4.11 保持一致，便于互相导入导出数据。
+#       数据落在 Docker 命名卷 ai_kb_mysql 中，而 Docker 的数据盘已在 D:\DockerData，因此实际不占 C 盘。
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ai-kb-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root_change_me
+      MYSQL_DATABASE: agent_kb
+      MYSQL_USER: kb_user
+      MYSQL_PASSWORD: change_me
+    ports:
+      - "3306:3306"
+    volumes:
+      - ai_kb_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot_change_me"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ai_kb_mysql:

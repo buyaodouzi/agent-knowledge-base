@@ -1,0 +1,23 @@
+# 后端 Python 依赖清单（骨架阶段，按需增删）
+fastapi             # Web 框架
+uvicorn[standard]   # ASGI 服务器
+pydantic            # 数据校验
+pydantic-settings   # 配置装载（读 .env）
+sqlalchemy          # ORM
+pymysql             # MySQL 驱动
+cryptography        # pymysql 认证所需
+alembic             # 数据库迁移
+python-multipart    # 文件上传解析
+python-dotenv       # .env 读取
+httpx               # 调用大模型 / 嵌入 API
+numpy               # 向量计算
+
+# 文档解析（按需启用）
+pypdf               # PDF 文本提取
+python-docx         # Word 解析
+
+# 检索与向量（按需启用）
+faiss-cpu           # 本地向量索引
+
+# 测试
+pytest              # 测试框架

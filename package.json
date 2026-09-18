@@ -1,0 +1,26 @@
+{
+  "name": "agent-knowledge-base",
+  "version": "0.1.0",
+  "private": true,
+  "description": "项目根目录任务入口：所有常用命令都在根目录执行，无需再 cd 进 frontend / backend 子目录。用 npm run 查看全部可用命令。",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "dev": "cd frontend && npm run dev",
+    "build": "cd frontend && npm run build",
+    "preview": "cd frontend && npm run preview",
+    "fe:install": "cd frontend && npm install",
+    "db:init": "cd backend && .venv\\Scripts\\python.exe -m app.db.init_db",
+    "db:sql": "backend\\.venv\\Scripts\\python.exe scripts\\init_db.py",
+    "start:all": "powershell -ExecutionPolicy Bypass -File deploy\\start-dev.ps1"
+  },
+  "_comment": [
+    "本文件不含任何依赖，根目录不需要执行 npm install。",
+    "脚本说明：",
+    "  dev/build/preview/fe:install —— 转发到 frontend 目录执行对应命令",
+    "  db:init —— 用 ORM 元数据建表（需 backend/.env 配置好数据库账号）",
+    "  db:sql  —— 执行手写 DDL（backend/migrations/sql/001_schema_init.sql，含字段 COMMENT）",
+    "  start:all —— 一键拉起 MySQL 检查 + 后端 uvicorn + 前端 vite（后端需先实现 app/main.py）"
+  ]
+}
