@@ -56,9 +56,15 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 2048
 
     # ---------- 嵌入模型 ----------
-    embedding_provider: str = "local"
-    embedding_model: str = "BAAI/bge-small-zh-v1.5"
-    embedding_dim: int = 512
+    # provider 可选值：ollama（本地 Ollama，默认） / api（云端 OpenAI 兼容接口） / local（本地 sentence-transformers）
+    embedding_provider: str = "ollama"
+    embedding_model: str = "bge-m3"
+    embedding_dim: int = 1024
+    embedding_base_url: str = ""  # provider=api 时必填；ollama 留空则用 http://localhost:11434/v1
+    embedding_api_key: str = ""  # Ollama 不鉴权，留空即可
+    embedding_batch_size: int = 16  # 单次请求最多提交多少条文本，过大会被服务端拒绝
+    embedding_timeout: float = 60.0  # 单次嵌入请求超时（秒）
+    embedding_query_instruction: str = ""  # 仅部分本地模型（如 bge）需要给查询加前缀
 
     # ---------- 检索与切片 ----------
     retrieve_top_k: int = 5

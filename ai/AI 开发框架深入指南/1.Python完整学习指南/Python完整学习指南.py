@@ -413,13 +413,13 @@ del person["email"]
 # person.pop("email") # 也可以
 
 # 遍历字典
-for key in person:
+for key in person:  # noqa: PLC0206
     print(f"{key}: {person[key]}")
 
 for key, value in person.items():
     print(f"{key} => {value}")
 
-for key in person.keys():
+for key in person:
     print(key)
 
 for value in person.values():
@@ -442,7 +442,7 @@ print(merged) # {'a': 1, 'b': 3, 'c': 4}
 
 # 创建集合
 s1 = {1, 2, 3, 4, 5}
-s2 = set([3, 4, 5, 6, 7])
+s2 = set([3, 4, 5, 6, 7])  # noqa: C405
 
 # 去重
 nums_with_dup = [1, 2, 2, 3, 3, 3, 4]
@@ -474,7 +474,7 @@ print(len(text)) # 6
 print("th" in text) # True
 
 # --- 3.6 collections 模块 ---
-from collections import OrderedDict, defaultdict, Counter, namedtuple
+from collections import Counter, OrderedDict, defaultdict, namedtuple
 
 # OrderedDict（Python 3.7+ dict 已有序，但仍有其他功能）
 od = OrderedDict()
@@ -587,7 +587,7 @@ print(square_lambda(5)) # 25
 nums = [1, 2, 3, 4, 5]
 
 # map - 对每个元素应用函数
-squared = list(map(lambda x: x ** 2, nums))
+squared = list(map(lambda x: x ** 2, nums))  # noqa: C417
 print(squared) # [1, 4, 9, 16, 25]
 
 # filter - 过滤
@@ -629,6 +629,7 @@ print(triple(5)) # 15
 # 装饰器是在不修改原函数的前提下，增强函数功能的工具
 
 import time
+
 
 def timer(func):
     """计时装饰器：测量函数执行时间"""
@@ -685,6 +686,7 @@ print([fibonacci(i) for i in range(10)]) # [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
 
 # 递归优化：使用缓存
 from functools import lru_cache
+
 
 @lru_cache(maxsize=128)
 def fibonacci_cached(n):
@@ -754,9 +756,10 @@ def add_numbers(a: int, b: int) -> int:
 
 print(add_numbers(3, 5)) # 8
 
-from typing import List, Dict, Optional, Union
 
-def process_items(items: List[int]) -> Dict[str, int]:
+
+
+def process_items(items: list[int]) -> dict[str, int]:
     """处理列表并返回统计结果"""
     return {
         "count": len(items),
@@ -767,7 +770,7 @@ def process_items(items: List[int]) -> Dict[str, int]:
 
 print(process_items([1, 2, 3, 4, 5]))
 
-def find_user(user_id: int) -> Optional[str]:
+def find_user(user_id: int) -> str | None:
     """返回用户名或None"""
     users = {1: "Alice", 2: "Bob"}
     return users.get(user_id)
@@ -1435,6 +1438,7 @@ with FileManager("test_ctx.txt", "w") as f:
 
 # --- 7.8 contextlib 简化 ---
 from contextlib import contextmanager
+
 
 @contextmanager
 def timer_context(label):

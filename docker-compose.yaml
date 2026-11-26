@@ -1,0 +1,17 @@
+# docker-compose.yaml —— 根目录快捷入口：让 docker compose 系列命令可以直接在项目根目录执行。
+#
+# 真正的服务定义仍然只有一份，在 deploy/docker-compose.yml；这里用 include 引进来，不重复定义。
+# 这样两种写法都能用：
+#     docker compose ps                     （根目录，走本文件）
+#     docker compose -f deploy/docker-compose.yml ps   （显式指定，走原文件）
+#
+# ⚠️ 关于 name: deploy —— 这一行必须保留，不要删！
+#   Compose 默认用「项目目录名」当项目名。少了这一行，在根目录执行时项目名会变成
+#   agent-knowledge-base，于是数据卷名从 deploy_ai_kb_mysql 变成
+#   agent-knowledge-base_ai_kb_mysql —— Docker 会当成另一个项目、新建一个空卷，
+#   现有数据（agent_kb 的 22 张表）就"看不见"了（其实还在旧卷里，但极容易误判为数据丢失）。
+#   固定成 deploy 后，项目名与卷名都与原来完全一致。
+name: deploy
+
+include:
+  - path: deploy/docker-compose.yml
