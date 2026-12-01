@@ -1,9 +1,10 @@
 # deploy/docker-compose.yml —— 管理后台容器编排：MySQL + 后端 + 前端（全容器化）。
 # 用法（在项目根目录执行）：docker compose up -d --build
 # 端口规划（与 AI Platform 错开）：
-#   MySQL   3306（保持原样）
-#   后端    8001 -> 容器内 8000（AI Platform 占用 8000）
-#   前端    8083 -> 容器内 80  （AI Platform 占用 8081）
+#   MySQL   3306
+#   后端    8001 -> 容器内 8000
+#   前端    8083 -> 容器内 80
+# 生产部署：与 AI Platform 通过共享网络 harness-net 互联（见 README 部署章节）。
 services:
   mysql:
     image: mysql:8.4
@@ -13,16 +14,16 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
     environment:
-      MYSQL_ROOT_PASSWORD: root_change_me
-      MYSQL_DATABASE: agent_kb
-      MYSQL_USER: kb_user
-      MYSQL_PASSWORD: change_me
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_change_me}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-agent_kb}
+      MYSQL_USER: ${MYSQL_USER:-kb_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me}
     ports:
-      - "3306:3306"
+      - "${MYSQL_PORT:-3306}:3306"
     volumes:
       - ai_kb_mysql:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot_change_me"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -32,19 +33,25 @@ services:
     container_name: ai-kb-backend
     restart: unless-stopped
     environment:
-      APP_ENV: dev
+      APP_ENV: ${APP_ENV:-production}
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
-      MYSQL_USER: kb_user
-      MYSQL_PASSWORD: change_me
-      MYSQL_DB: agent_kb
+      MYSQL_USER: ${MYSQL_USER:-kb_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me}
+      MYSQL_DB: ${MYSQL_DATABASE:-agent_kb}
       EMBEDDING_API_KEY: ${DASHSCOPE_API_KEY:-}
       SERVICE_API_KEY: ${SERVICE_API_KEY:-}
-      QDRANT_HOST: host.docker.internal
+      JWT_SECRET: ${JWT_SECRET:-}
+      # 生产：Qdrant 在共享网络（AI Platform 的 qdrant 容器名）
+      # 本地开发：在 .env 里覆盖为 host.docker.internal
+      QDRANT_HOST: ${QDRANT_HOST:-qdrant}
       QDRANT_PORT: "6333"
       QDRANT_COLLECTION: admin_documents
     ports:
-      - "8001:8000"
+      - "${BACKEND_PORT:-8001}:8000"
+    networks:
+      - default
+      - harness-net
     depends_on:
       mysql:
         condition: service_healthy
@@ -54,9 +61,14 @@ services:
     container_name: ai-kb-frontend
     restart: unless-stopped
     ports:
-      - "8083:80"
+      - "${FRONTEND_PORT:-8083}:80"
     depends_on:
       - backend
 
 volumes:
   ai_kb_mysql:
+
+networks:
+  # 与 AI Platform 共享的跨项目网络（首次部署前需：docker network create harness-net）
+  harness-net:
+    external: true
