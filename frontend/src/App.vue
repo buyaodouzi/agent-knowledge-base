@@ -16,6 +16,12 @@
           <span class="menu-text">{{ item.label }}</span>
         </div>
       </nav>
+      <div class="sidebar-footer">
+        <span class="user-name">{{ auth.username }}</span>
+        <el-button text size="small" class="logout-btn" @click="onLogout">
+          退出
+        </el-button>
+      </div>
     </aside>
 
     <!-- 右侧内容展示区 -->
@@ -28,6 +34,7 @@
 <script setup lang="ts">
 import { type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import {
   Collection,
   Connection,
@@ -36,6 +43,10 @@ import {
   MagicStick,
   User,
 } from '@element-plus/icons-vue'
+
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 
 interface MenuItem {
   label: string
@@ -61,6 +72,12 @@ function isActive(path: string) {
 
 function navigate(path: string) {
   if (route.path !== path) router.push(path)
+}
+
+function onLogout() {
+  auth.clearAuth()
+  ElMessage.success('已退出登录')
+  router.push('/login')
 }
 </script>
 
@@ -119,6 +136,26 @@ function navigate(path: string) {
 }
 .menu-text {
   font-size: 14px;
+}
+
+.sidebar-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.user-name {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+  max-width: 100px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.logout-btn {
+  color: rgba(255, 255, 255, 0.7);
 }
 
 .content {

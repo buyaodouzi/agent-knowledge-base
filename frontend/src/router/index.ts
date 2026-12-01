@@ -1,8 +1,14 @@
-// src/router/index.ts —— 管理后台路由表：6 个功能页面，组件按需懒加载。
+// src/router/index.ts —— 管理后台路由表：登录页 + 6 个功能页面，组件按需懒加载。
 import { createRouter, createWebHistory } from 'vue-router'
 
 const routes = [
   { path: '/', redirect: '/users' },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { title: '登录' },
+  },
   {
     path: '/users',
     name: 'users',
@@ -41,7 +47,20 @@ const routes = [
   },
 ]
 
-export default createRouter({
+const router = createRouter({
   history: createWebHistory(),
   routes,
 })
+
+// 路由守卫：未登录跳转登录页
+router.beforeEach((to) => {
+  const token = localStorage.getItem('kb_admin_token')
+  if (to.path !== '/login' && !token) {
+    return '/login'
+  }
+  if (to.path === '/login' && token) {
+    return '/users'
+  }
+})
+
+export default router
