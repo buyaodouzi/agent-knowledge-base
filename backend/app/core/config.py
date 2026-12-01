@@ -56,15 +56,26 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 2048
 
     # ---------- 嵌入模型 ----------
-    # provider 可选值：ollama（本地 Ollama，默认） / api（云端 OpenAI 兼容接口） / local（本地 sentence-transformers）
-    embedding_provider: str = "ollama"
-    embedding_model: str = "bge-m3"
+    # provider 可选值：ollama（本地 Ollama）/ api（云端 OpenAI 兼容接口）/ local（本地 sentence-transformers）
+    embedding_provider: str = "api"
+    embedding_model: str = "text-embedding-v4"
     embedding_dim: int = 1024
-    embedding_base_url: str = ""  # provider=api 时必填；ollama 留空则用 http://localhost:11434/v1
-    embedding_api_key: str = ""  # Ollama 不鉴权，留空即可
-    embedding_batch_size: int = 16  # 单次请求最多提交多少条文本，过大会被服务端拒绝
-    embedding_timeout: float = 60.0  # 单次嵌入请求超时（秒）
-    embedding_query_instruction: str = ""  # 仅部分本地模型（如 bge）需要给查询加前缀
+    embedding_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    embedding_api_key: str = ""
+    embedding_batch_size: int = 16
+    embedding_timeout: float = 60.0
+    embedding_query_instruction: str = ""
+
+    # ---------- 向量库（Qdrant）----------
+    qdrant_host: str = "127.0.0.1"
+    qdrant_port: int = 6333
+    qdrant_collection: str = "admin_documents"
+
+    # ---------- 重排序（阿里云 qwen3-rerank，原生 DashScope 端点）----------
+    rerank_model: str = "qwen3-rerank"
+    rerank_base_url: str = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
+    retrieve_top_n: int = 20  # 向量召回候选数
+    rerank_top_n: int = 5  # 重排序后返回数
 
     # ---------- 检索与切片 ----------
     retrieve_top_k: int = 5
@@ -86,7 +97,7 @@ class Settings(BaseSettings):
         """
         pwd = quote_plus(self.mysql_password)
         return (
-            f"mysql+pymysql://{self.mysql_user}:{pwd}"
+            f"mysql+aiomysql://{self.mysql_user}:{pwd}"
             f"@{self.mysql_host}:{self.mysql_port}/{self.mysql_db}?charset=utf8mb4"
         )
 

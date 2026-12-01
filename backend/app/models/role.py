@@ -36,6 +36,9 @@ class Role(Base):
     is_system: Mapped[int] = mapped_column(
         TINYINT, nullable=False, server_default=text("0"), comment="是否内置角色：1不允许删除改名"
     )
+    is_active: Mapped[int] = mapped_column(
+        TINYINT, nullable=False, server_default=text("1"), comment="是否启用：1启用 0禁用"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), comment="创建时间"
     )

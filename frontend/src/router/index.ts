@@ -1,28 +1,43 @@
-// src/router/index.ts —— 路由表：知识库管理、对话、文档详情三条路由，组件全部按需懒加载。
-// 这是 main.ts 里 import router from './router' 的默认导出，缺少它类型检查会直接失败。
+// src/router/index.ts —— 管理后台路由表：6 个功能页面，组件按需懒加载。
 import { createRouter, createWebHistory } from 'vue-router'
 
 const routes = [
-  { path: '/', redirect: '/home' },
+  { path: '/', redirect: '/users' },
   {
-    path: '/home',
-    name: 'home',
-    component: () => import('@/views/home.vue'),
+    path: '/users',
+    name: 'users',
+    component: () => import('@/views/UserManageView.vue'),
+    meta: { title: '人员管理' },
   },
   {
-    path: '/chat',
-    name: 'chat',
-    component: () => import('@/views/ChatView.vue'),
+    path: '/permissions',
+    name: 'permissions',
+    component: () => import('@/views/PermissionView.vue'),
+    meta: { title: '权限设置' },
   },
   {
-    path: '/knowledge',
-    name: 'knowledge',
-    component: () => import('@/views/KnowledgeBaseView.vue'),
+    path: '/skills',
+    name: 'skills',
+    component: () => import('@/views/SkillManageView.vue'),
+    meta: { title: 'Skill 管理' },
   },
   {
-    path: '/documents/:id',
-    name: 'document-detail',
-    component: () => import('@/views/DocumentDetailView.vue'),
+    path: '/mcps',
+    name: 'mcps',
+    component: () => import('@/views/McpManageView.vue'),
+    meta: { title: 'MCP 管理' },
+  },
+  {
+    path: '/plugins',
+    name: 'plugins',
+    component: () => import('@/views/PluginManageView.vue'),
+    meta: { title: '插件管理' },
+  },
+  {
+    path: '/documents',
+    name: 'documents',
+    component: () => import('@/views/RagDocView.vue'),
+    meta: { title: 'RAG 文档管理' },
   },
 ]
 

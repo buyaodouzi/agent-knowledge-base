@@ -1,3 +1,4 @@
-# backend/app/rag/splitter/__init__.py
-# 作用：splitter 包标识文件（切片策略集合）
-# 状态：占位文件，待实现。
+"""app/rag/splitter/__init__.py —— 切片策略集合。"""
+from app.rag.splitter.recursive_splitter import split_text
+
+__all__ = ["split_text"]

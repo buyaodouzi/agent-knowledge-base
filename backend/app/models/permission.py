@@ -9,7 +9,7 @@
 from datetime import datetime
 
 from sqlalchemy import DateTime, Index, String, UniqueConstraint, text
-from sqlalchemy.dialects.mysql import BIGINT
+from sqlalchemy.dialects.mysql import BIGINT, TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -37,6 +37,9 @@ class Permission(Base):
         String(32), nullable=False, comment="动作类型：view/create/update/delete/manage"
     )
     description: Mapped[str | None] = mapped_column(String(255), comment="权限说明，写清能做什么，供配置界面展示")
+    is_active: Mapped[int] = mapped_column(
+        TINYINT, nullable=False, server_default=text("1"), comment="是否启用：1启用 0禁用"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), comment="创建时间"
     )

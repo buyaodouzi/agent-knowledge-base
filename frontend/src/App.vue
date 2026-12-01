@@ -1,10 +1,132 @@
-<!-- App.vue —— 前端根组件：承载整体布局（侧边导航 + 路由出口）。 -->
+<!-- App.vue —— 管理后台根组件：左右布局（左侧功能栏 + 右侧内容展示区）。 -->
 <template>
-  <div class="app-shell">
-    <router-view />
+  <div class="admin-shell">
+    <!-- 左侧功能栏 -->
+    <aside class="sidebar">
+      <div class="logo">管理后台</div>
+      <nav class="menu">
+        <div
+          v-for="item in menuItems"
+          :key="item.path"
+          class="menu-item"
+          :class="{ active: isActive(item.path) }"
+          @click="navigate(item.path)"
+        >
+          <el-icon class="menu-icon"><component :is="item.icon" /></el-icon>
+          <span class="menu-text">{{ item.label }}</span>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- 右侧内容展示区 -->
+    <main class="content">
+      <router-view />
+    </main>
   </div>
 </template>
 
 <script setup lang="ts">
-// 根组件暂无逻辑，页面切换由 vue-router 负责。
+import { type Component } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  Collection,
+  Connection,
+  Grid,
+  Lock,
+  MagicStick,
+  User,
+} from '@element-plus/icons-vue'
+
+interface MenuItem {
+  label: string
+  path: string
+  icon: Component
+}
+
+const menuItems: MenuItem[] = [
+  { label: '用户管理', path: '/users', icon: User },
+  { label: '权限管理', path: '/permissions', icon: Lock },
+  { label: 'Skill 管理', path: '/skills', icon: MagicStick },
+  { label: 'MCP 管理', path: '/mcps', icon: Connection },
+  { label: '插件管理', path: '/plugins', icon: Grid },
+  { label: 'RAG 文档管理', path: '/documents', icon: Collection },
+]
+
+const route = useRoute()
+const router = useRouter()
+
+function isActive(path: string) {
+  return route.path === path || route.path.startsWith(path + '/')
+}
+
+function navigate(path: string) {
+  if (route.path !== path) router.push(path)
+}
 </script>
+
+<style scoped>
+.admin-shell {
+  display: flex;
+  height: 100vh;
+  width: 100%;
+  overflow: hidden;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 200px;
+  background: #1f2d3d;
+  color: #fff;
+}
+.logo {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  font-size: 16px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+.menu {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 20px;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.75);
+  transition: background 0.2s, color 0.2s;
+}
+.menu-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.menu-item.active {
+  background: #409eff;
+  color: #fff;
+}
+.menu-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.menu-text {
+  font-size: 14px;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 20px;
+  background: #f5f7fa;
+  box-sizing: border-box;
+}
+</style>

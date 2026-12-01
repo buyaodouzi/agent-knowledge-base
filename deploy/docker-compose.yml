@@ -1,7 +1,9 @@
-# deploy/docker-compose.yml —— 本地开发容器编排：只启动 MySQL，前后端在宿主机直接运行。
-# 用法（在项目根目录执行）：docker compose -f deploy/docker-compose.yml up -d
-# 说明：镜像版本 8.4 与本机原生 MySQL 8.4.11 保持一致，便于互相导入导出数据。
-#       数据落在 Docker 命名卷 ai_kb_mysql 中，而 Docker 的数据盘已在 D:\DockerData，因此实际不占 C 盘。
+# deploy/docker-compose.yml —— 管理后台容器编排：MySQL + 后端 + 前端（全容器化）。
+# 用法（在项目根目录执行）：docker compose up -d --build
+# 端口规划（与 AI Platform 错开）：
+#   MySQL   3306（保持原样）
+#   后端    8001 -> 容器内 8000（AI Platform 占用 8000）
+#   前端    8083 -> 容器内 80  （AI Platform 占用 8081）
 services:
   mysql:
     image: mysql:8.4
@@ -24,6 +26,36 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  backend:
+    build: ../backend
+    container_name: ai-kb-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: dev
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: kb_user
+      MYSQL_PASSWORD: change_me
+      MYSQL_DB: agent_kb
+      EMBEDDING_API_KEY: ${DASHSCOPE_API_KEY:-}
+      QDRANT_HOST: host.docker.internal
+      QDRANT_PORT: "6333"
+      QDRANT_COLLECTION: admin_documents
+    ports:
+      - "8001:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  frontend:
+    build: ../frontend
+    container_name: ai-kb-frontend
+    restart: unless-stopped
+    ports:
+      - "8083:80"
+    depends_on:
+      - backend
 
 volumes:
   ai_kb_mysql:

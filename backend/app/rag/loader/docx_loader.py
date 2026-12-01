@@ -1,3 +1,13 @@
-# backend/app/rag/loader/docx_loader.py
-# 作用：Word（docx）解析器
-# 状态：占位文件，待实现。
+"""app/rag/loader/docx_loader.py —— Word（docx）解析器。"""
+from __future__ import annotations
+
+from app.rag.loader.base import BaseLoader, LoadedDocument
+
+
+class DocxLoader(BaseLoader):
+    def load(self, path: str) -> LoadedDocument:
+        from docx import Document as DocxDocument
+
+        doc = DocxDocument(path)
+        text = "\n\n".join(p.text for p in doc.paragraphs)
+        return LoadedDocument(text=text, metadata={"type": "docx"})

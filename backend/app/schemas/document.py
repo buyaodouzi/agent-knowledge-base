@@ -1,3 +1,18 @@
-# backend/app/schemas/document.py
-# 作用：文档相关出入参模型：上传响应、列表项、状态枚举
-# 状态：占位文件，待实现。
+"""app/schemas/document.py —— 文档出入参模型。"""
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+
+
+class DocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    ext: str | None
+    size: int | None
+    status: str
+    chunk_count: int
+    owner_id: int
+    uploader_name: str | None = None
+    created_at: datetime

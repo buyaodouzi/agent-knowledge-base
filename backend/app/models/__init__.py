@@ -40,6 +40,9 @@ from app.models.permission import Permission
 from app.models.retrieval_log import RetrievalLog
 from app.models.role import Role
 from app.models.role_permission import RolePermission
+from app.models.skill import Skill
+from app.models.mcp import Mcp
+from app.models.plugin import Plugin
 from app.models.user_credential import UserCredential
 from app.models.user_info import UserInfo
 from app.models.user_knowledge_base import UserKnowledgeBase
@@ -67,6 +70,10 @@ __all__ = [
     "RolePermission",
     "KnowledgeBase",
     "UserKnowledgeBase",
+    # 目录（管理后台上传/发布）
+    "Skill",
+    "Mcp",
+    "Plugin",
     # 知识库
     "Document",
     "Chunk",

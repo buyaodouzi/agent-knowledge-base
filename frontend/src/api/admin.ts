@@ -1,0 +1,125 @@
+// frontend/src/api/admin.ts —— 管理后台接口封装（用户/角色/权限/skill/mcp/插件）。
+import http from './http'
+
+export interface AdminUser {
+  id: number
+  username: string
+  name: string
+  email: string | null
+  role_ids: number[]
+  is_active: boolean
+}
+
+export interface AdminRole {
+  id: number
+  name: string
+  permission_ids: number[]
+  user_ids: number[]
+  is_active: boolean
+  is_system: boolean
+}
+
+export interface AdminPermission {
+  id: number
+  name: string
+  role_ids: number[]
+  is_active: boolean
+}
+
+export interface CatalogItem {
+  id: number
+  name: string
+  version: string
+  description: string | null
+  status: string
+  uploader_id: number | null
+  uploaded_at: string
+}
+
+export interface DocumentItem {
+  id: number
+  name: string
+  ext: string | null
+  size: number | null
+  status: string
+  chunk_count: number
+  owner_id: number
+  uploader_name: string | null
+  created_at: string
+}
+
+// ---------- 用户 ----------
+export function listUsers() {
+  return http.get<AdminUser[]>('/users').then((r) => r.data)
+}
+export function toggleUserStatus(id: number) {
+  return http.patch<AdminUser>(`/users/${id}/status`).then((r) => r.data)
+}
+export function updateUserRoles(id: number, role_ids: number[]) {
+  return http.patch<AdminUser>(`/users/${id}/roles`, role_ids).then((r) => r.data)
+}
+
+// ---------- 角色 ----------
+export function listRoles() {
+  return http.get<AdminRole[]>('/roles').then((r) => r.data)
+}
+export function createRole(name: string) {
+  return http.post<AdminRole>('/roles', { name }).then((r) => r.data)
+}
+export function updateRole(id: number, payload: { name?: string; permission_ids?: number[] }) {
+  return http.patch<AdminRole>(`/roles/${id}`, payload).then((r) => r.data)
+}
+export function deleteRole(id: number) {
+  return http.delete(`/roles/${id}`).then((r) => r.data)
+}
+export function toggleRoleStatus(id: number) {
+  return http.patch<AdminRole>(`/roles/${id}/status`).then((r) => r.data)
+}
+
+// ---------- 权限 ----------
+export function listPermissions() {
+  return http.get<AdminPermission[]>('/permissions').then((r) => r.data)
+}
+export function createPermission(name: string) {
+  return http.post<AdminPermission>('/permissions', { name }).then((r) => r.data)
+}
+export function togglePermissionStatus(id: number) {
+  return http.patch<AdminPermission>(`/permissions/${id}/status`).then((r) => r.data)
+}
+
+// ---------- 通用 catalog（skill / mcp / plugin 结构相同）----------
+function catalogApi(resource: string) {
+  return {
+    list: () => http.get<CatalogItem[]>(`/${resource}`).then((r) => r.data),
+    create: (payload: { name: string; version?: string; description?: string | null }) =>
+      http.post<CatalogItem>(`/${resource}`, payload).then((r) => r.data),
+    publish: (id: number) =>
+      http.patch<CatalogItem>(`/${resource}/${id}/publish`).then((r) => r.data),
+    uninstall: (id: number) =>
+      http.patch<CatalogItem>(`/${resource}/${id}/uninstall`).then((r) => r.data),
+    remove: (id: number) => http.delete(`/${resource}/${id}`).then((r) => r.data),
+  }
+}
+
+export const skillsApi = catalogApi('skills')
+export const mcpsApi = catalogApi('mcps')
+export const pluginsApi = catalogApi('plugins')
+
+// ---------- RAG 文档 ----------
+export function listDocuments() {
+  return http.get<DocumentItem[]>('/documents').then((r) => r.data)
+}
+export function uploadDocument(file: File, description?: string) {
+  const form = new FormData()
+  form.append('file', file)
+  if (description) form.append('description', description)
+  return http
+    .post<DocumentItem>('/documents', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300000,
+    })
+    .then((r) => r.data)
+}
+export function deleteDocument(id: number) {
+  return http.delete(`/documents/${id}`).then((r) => r.data)
+}
