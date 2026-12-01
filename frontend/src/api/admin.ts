@@ -109,10 +109,11 @@ export const pluginsApi = catalogApi('plugins')
 export function listDocuments() {
   return http.get<DocumentItem[]>('/documents').then((r) => r.data)
 }
-export function uploadDocument(file: File, description?: string) {
+export function uploadDocument(file: File, description?: string, kbId?: number) {
   const form = new FormData()
   form.append('file', file)
   if (description) form.append('description', description)
+  if (kbId) form.append('kb_id', String(kbId))
   return http
     .post<DocumentItem>('/documents', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -122,4 +123,24 @@ export function uploadDocument(file: File, description?: string) {
 }
 export function deleteDocument(id: number) {
   return http.delete(`/documents/${id}`).then((r) => r.data)
+}
+
+// ---------- 知识库 ----------
+export interface KnowledgeBaseItem {
+  id: number
+  name: string
+  description: string | null
+  doc_count: number
+}
+
+export function listKnowledgeBases() {
+  return http.get<KnowledgeBaseItem[]>('/knowledge-bases').then((r) => r.data)
+}
+export function createKnowledgeBase(name: string, description?: string) {
+  return http
+    .post<KnowledgeBaseItem>('/knowledge-bases', { name, description })
+    .then((r) => r.data)
+}
+export function deleteKnowledgeBase(id: number) {
+  return http.delete(`/knowledge-bases/${id}`).then((r) => r.data)
 }

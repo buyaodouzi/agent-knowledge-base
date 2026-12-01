@@ -5,6 +5,14 @@
 
     <!-- 上传区 -->
     <div class="upload-section">
+      <el-select
+        v-model="kbId"
+        placeholder="选择知识库（默认库）"
+        class="kb-select"
+        clearable
+      >
+        <el-option v-for="kb in kbs" :key="kb.id" :label="kb.name" :value="kb.id" />
+      </el-select>
       <el-input
         v-model="description"
         placeholder="文档简介（可选）"
@@ -73,15 +81,19 @@ import type { UploadFile } from 'element-plus'
 import {
   deleteDocument,
   listDocuments,
+  listKnowledgeBases,
   uploadDocument,
   type DocumentItem,
+  type KnowledgeBaseItem,
 } from '@/api/admin'
 
 const docs = ref<DocumentItem[]>([])
+const kbs = ref<KnowledgeBaseItem[]>([])
 const loading = ref(false)
 const uploading = ref(false)
 const description = ref('')
 const selectedFile = ref<File | null>(null)
+const kbId = ref<number | undefined>(undefined)
 
 function statusText(s: string): string {
   return { pending: '待处理', processing: '处理中', ready: '已完成', failed: '失败' }[s] ?? s
@@ -105,11 +117,15 @@ async function loadDocs() {
   }
 }
 
+async function loadKbs() {
+  kbs.value = await listKnowledgeBases()
+}
+
 async function onUpload() {
   if (!selectedFile.value) return
   uploading.value = true
   try {
-    await uploadDocument(selectedFile.value, description.value.trim() || undefined)
+    await uploadDocument(selectedFile.value, description.value.trim() || undefined, kbId.value)
     ElMessage.success('上传成功')
     selectedFile.value = null
     description.value = ''
@@ -125,7 +141,10 @@ async function removeDoc(row: DocumentItem) {
   await loadDocs()
 }
 
-onMounted(loadDocs)
+onMounted(() => {
+  loadDocs()
+  loadKbs()
+})
 </script>
 
 <style scoped>
@@ -144,6 +163,9 @@ onMounted(loadDocs)
 }
 .desc-input {
   width: 280px;
+}
+.kb-select {
+  width: 180px;
 }
 .file-name {
   color: var(--el-text-color-secondary);

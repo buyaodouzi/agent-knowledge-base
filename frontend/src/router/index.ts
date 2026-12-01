@@ -45,6 +45,12 @@ const routes = [
     component: () => import('@/views/RagDocView.vue'),
     meta: { title: 'RAG 文档管理' },
   },
+  {
+    path: '/knowledge-bases',
+    name: 'knowledge-bases',
+    component: () => import('@/views/KnowledgeBaseView.vue'),
+    meta: { title: '知识库管理' },
+  },
 ]
 
 const router = createRouter({

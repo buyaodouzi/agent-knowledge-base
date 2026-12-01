@@ -1,12 +1,15 @@
 """app/api/v1/router.py —— v1 路由汇总：聚合用户/角色/权限/skill/mcp/插件。"""
 from fastapi import APIRouter
 
-from app.api.v1 import auth, documents, mcps, permissions, plugins, retrieve, roles, skills, tools, users
+from app.api.v1 import auth, documents, knowledge_bases, mcps, permissions, plugins, retrieve, roles, skills, tools, users
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(users.router, prefix="/users", tags=["users"])
 api_router.include_router(tools.router, prefix="/tools", tags=["tools"])
+api_router.include_router(
+    knowledge_bases.router, prefix="/knowledge-bases", tags=["knowledge-bases"]
+)
 api_router.include_router(roles.router, prefix="/roles", tags=["roles"])
 api_router.include_router(permissions.router, prefix="/permissions", tags=["permissions"])
 api_router.include_router(skills.router, prefix="/skills", tags=["skills"])

@@ -61,6 +61,7 @@ async def list_documents(db: AsyncSession = Depends(get_db), current_user: UserL
 async def upload_document(
     file: UploadFile = File(...),
     description: str | None = Form(None),
+    kb_id: int | None = Form(None),
     db: AsyncSession = Depends(get_db),
     current_user: UserLogin = Depends(get_current_admin_user),
 ) -> DocumentOut:
@@ -69,7 +70,12 @@ async def upload_document(
     if ext not in ALLOWED_EXTS:
         raise HTTPException(400, f"仅支持 {', '.join(sorted(ALLOWED_EXTS))} 格式")
 
-    kb_id = await _get_or_create_default_kb(db)
+    if kb_id is not None:
+        kb = await db.get(KnowledgeBase, kb_id)
+        if kb is None or kb.deleted_at is not None:
+            raise HTTPException(404, "知识库不存在")
+    else:
+        kb_id = await _get_or_create_default_kb(db)
 
     doc = Document(
         kb_id=kb_id,
