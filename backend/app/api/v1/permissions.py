@@ -3,8 +3,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_admin_user
 from app.db.session import get_db
-from app.models import Permission, RolePermission
+from app.models import Permission, RolePermission, UserLogin
 from app.schemas.admin import PermissionCreate, PermissionOut
 
 router = APIRouter()
@@ -25,12 +26,12 @@ async def _list_permissions(db: AsyncSession) -> list[PermissionOut]:
 
 
 @router.get("", response_model=list[PermissionOut])
-async def list_permissions(db: AsyncSession = Depends(get_db)) -> list[PermissionOut]:
+async def list_permissions(db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> list[PermissionOut]:
     return await _list_permissions(db)
 
 
 @router.post("", response_model=PermissionOut)
-async def create_permission(payload: PermissionCreate, db: AsyncSession = Depends(get_db)) -> PermissionOut:
+async def create_permission(payload: PermissionCreate, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> PermissionOut:
     perm = Permission(code="", name=payload.name, module="admin", action="manage", is_active=1)
     db.add(perm)
     await db.commit()
@@ -42,7 +43,7 @@ async def create_permission(payload: PermissionCreate, db: AsyncSession = Depend
 
 
 @router.patch("/{permission_id}/status", response_model=PermissionOut)
-async def toggle_permission_status(permission_id: int, db: AsyncSession = Depends(get_db)) -> PermissionOut:
+async def toggle_permission_status(permission_id: int, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> PermissionOut:
     perm = await db.get(Permission, permission_id)
     if perm is None:
         raise HTTPException(404, "权限不存在")

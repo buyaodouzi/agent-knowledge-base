@@ -39,6 +39,7 @@ services:
       MYSQL_PASSWORD: change_me
       MYSQL_DB: agent_kb
       EMBEDDING_API_KEY: ${DASHSCOPE_API_KEY:-}
+      SERVICE_API_KEY: ${SERVICE_API_KEY:-}
       QDRANT_HOST: host.docker.internal
       QDRANT_PORT: "6333"
       QDRANT_COLLECTION: admin_documents

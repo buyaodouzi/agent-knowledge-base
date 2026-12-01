@@ -11,6 +11,8 @@ python-multipart    # 文件上传解析
 python-dotenv       # .env 读取
 httpx               # 调用大模型 / 嵌入 API
 numpy               # 向量计算
+bcrypt              # 密码哈希
+pyjwt               # JWT 令牌
 
 # 文档解析（按需启用）
 pypdf               # PDF 文本提取

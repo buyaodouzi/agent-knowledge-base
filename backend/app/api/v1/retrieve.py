@@ -6,9 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_admin_user
 from app.core.config import settings
 from app.db.session import get_db
-from app.models import Document
+from app.models import Document, UserLogin
 from app.rag.embedding import get_embedding
 from app.rag.rerank import rerank
 from app.rag.vectorstore import get_vector_store
@@ -34,7 +35,7 @@ class RetrieveResponse(BaseModel):
 
 
 @router.post("", response_model=RetrieveResponse)
-async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db)) -> RetrieveResponse:
+async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> RetrieveResponse:
     query = payload.query.strip()
     if not query:
         return RetrieveResponse(chunks=[])

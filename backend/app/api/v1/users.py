@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_admin_user
 from app.db.session import get_db
 from app.models import Role, UserInfo, UserLogin, UserPlatform, UserRole
 from app.schemas.admin import UserOut
@@ -34,12 +35,12 @@ async def _list_users(db: AsyncSession) -> list[UserOut]:
 
 
 @router.get("", response_model=list[UserOut])
-async def list_users(db: AsyncSession = Depends(get_db)) -> list[UserOut]:
+async def list_users(db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> list[UserOut]:
     return await _list_users(db)
 
 
 @router.patch("/{user_id}/status", response_model=UserOut)
-async def toggle_user_status(user_id: int, db: AsyncSession = Depends(get_db)) -> UserOut:
+async def toggle_user_status(user_id: int, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> UserOut:
     platform = await db.get(UserPlatform, user_id)
     if platform is None:
         raise HTTPException(404, "用户不存在")
@@ -50,7 +51,7 @@ async def toggle_user_status(user_id: int, db: AsyncSession = Depends(get_db)) -
 
 
 @router.patch("/{user_id}/roles", response_model=UserOut)
-async def update_user_roles(user_id: int, role_ids: list[int], db: AsyncSession = Depends(get_db)) -> UserOut:
+async def update_user_roles(user_id: int, role_ids: list[int], db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> UserOut:
     if await db.get(UserLogin, user_id) is None:
         raise HTTPException(404, "用户不存在")
     for rid in role_ids:

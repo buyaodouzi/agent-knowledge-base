@@ -50,11 +50,13 @@ async def seed_defaults(verbose: bool = True) -> None:
         Permission,
         Role,
         RolePermission,
+        UserCredential,
         UserInfo,
         UserLogin,
         UserPlatform,
         UserRole,
     )
+    from app.core.security import hash_password
 
     async with async_session_factory() as db:
         # 权限种子
@@ -96,6 +98,32 @@ async def seed_defaults(verbose: bool = True) -> None:
                 db.add(UserInfo(user_id=u.id, nickname=nick, email=email))
                 db.add(UserPlatform(user_id=u.id, status=1))
                 db.add(UserRole(user_id=u.id, role_id=rid))
+                password = "admin123" if uname == "admin" else "123456"
+                db.add(
+                    UserCredential(
+                        user_id=u.id,
+                        password_hash=hash_password(password),
+                        password_algo="bcrypt",
+                    )
+                )
+
+        # 幂等：给缺凭据的存量用户补默认密码
+        users_without_cred = (
+            await db.execute(
+                select(UserLogin).where(
+                    ~UserLogin.id.in_(select(UserCredential.user_id))
+                )
+            )
+        ).scalars().all()
+        for u in users_without_cred:
+            password = "admin123" if u.username == "admin" else "123456"
+            db.add(
+                UserCredential(
+                    user_id=u.id,
+                    password_hash=hash_password(password),
+                    password_algo="bcrypt",
+                )
+            )
 
         await db.commit()
 

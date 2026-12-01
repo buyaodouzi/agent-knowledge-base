@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_admin_user
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import Chunk, Document, KnowledgeBase, UserLogin
@@ -51,7 +52,7 @@ async def _to_out(db: AsyncSession, doc: Document) -> DocumentOut:
 
 
 @router.get("", response_model=list[DocumentOut])
-async def list_documents(db: AsyncSession = Depends(get_db)) -> list[DocumentOut]:
+async def list_documents(db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> list[DocumentOut]:
     docs = (await db.execute(select(Document).order_by(Document.id.desc()))).scalars().all()
     return [await _to_out(db, d) for d in docs]
 
@@ -61,6 +62,7 @@ async def upload_document(
     file: UploadFile = File(...),
     description: str | None = Form(None),
     db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
 ) -> DocumentOut:
     filename = file.filename or "未命名"
     ext = Path(filename).suffix.lower().lstrip(".")
@@ -71,7 +73,7 @@ async def upload_document(
 
     doc = Document(
         kb_id=kb_id,
-        owner_id=1,
+        owner_id=current_user.id,
         name=filename,
         ext=ext,
         size=0,
@@ -119,7 +121,7 @@ async def upload_document(
 
 
 @router.delete("/{document_id}", status_code=204)
-async def delete_document(document_id: int, db: AsyncSession = Depends(get_db)) -> None:
+async def delete_document(document_id: int, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> None:
     doc = await db.get(Document, document_id)
     if doc is None:
         raise HTTPException(404, "文档不存在")

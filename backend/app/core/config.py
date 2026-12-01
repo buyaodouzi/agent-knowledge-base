@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     backend_host: str = "127.0.0.1"
     backend_port: int = 8000
 
+    # ---------- 鉴权 ----------
+    jwt_secret: str = "change-me-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24  # 默认 24 小时
+    service_api_key: str = ""  # 服务间调用密钥（AI Platform 转发时携带）
+
     # ---------- MySQL ----------
     mysql_host: str = "127.0.0.1"
     mysql_port: int = 3306

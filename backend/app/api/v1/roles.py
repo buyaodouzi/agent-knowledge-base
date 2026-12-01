@@ -3,8 +3,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_admin_user
 from app.db.session import get_db
-from app.models import Permission, Role, RolePermission, UserRole
+from app.models import Permission, Role, RolePermission, UserLogin, UserRole
 from app.schemas.admin import RoleCreate, RoleOut, RoleUpdate
 
 router = APIRouter()
@@ -36,12 +37,12 @@ async def _list_roles(db: AsyncSession) -> list[RoleOut]:
 
 
 @router.get("", response_model=list[RoleOut])
-async def list_roles(db: AsyncSession = Depends(get_db)) -> list[RoleOut]:
+async def list_roles(db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> list[RoleOut]:
     return await _list_roles(db)
 
 
 @router.post("", response_model=RoleOut)
-async def create_role(payload: RoleCreate, db: AsyncSession = Depends(get_db)) -> RoleOut:
+async def create_role(payload: RoleCreate, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> RoleOut:
     role = Role(code="", name=payload.name, scope=0, is_system=0, is_active=1)
     db.add(role)
     await db.commit()
@@ -53,7 +54,7 @@ async def create_role(payload: RoleCreate, db: AsyncSession = Depends(get_db)) -
 
 
 @router.patch("/{role_id}", response_model=RoleOut)
-async def update_role(role_id: int, payload: RoleUpdate, db: AsyncSession = Depends(get_db)) -> RoleOut:
+async def update_role(role_id: int, payload: RoleUpdate, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> RoleOut:
     role = await db.get(Role, role_id)
     if role is None:
         raise HTTPException(404, "角色不存在")
@@ -72,7 +73,7 @@ async def update_role(role_id: int, payload: RoleUpdate, db: AsyncSession = Depe
 
 
 @router.patch("/{role_id}/status", response_model=RoleOut)
-async def toggle_role_status(role_id: int, db: AsyncSession = Depends(get_db)) -> RoleOut:
+async def toggle_role_status(role_id: int, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> RoleOut:
     role = await db.get(Role, role_id)
     if role is None:
         raise HTTPException(404, "角色不存在")
@@ -83,7 +84,7 @@ async def toggle_role_status(role_id: int, db: AsyncSession = Depends(get_db)) -
 
 
 @router.delete("/{role_id}", status_code=204)
-async def delete_role(role_id: int, db: AsyncSession = Depends(get_db)) -> None:
+async def delete_role(role_id: int, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> None:
     role = await db.get(Role, role_id)
     if role is None:
         raise HTTPException(404, "角色不存在")
