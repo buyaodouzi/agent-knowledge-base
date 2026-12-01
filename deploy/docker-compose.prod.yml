@@ -1,0 +1,66 @@
+# ===== 生产部署 compose =====
+# 配合 GitHub Actions CI/CD：镜像从 ACR 拉取，不本地构建
+# 用法：docker compose -f deploy/docker-compose.prod.yml up -d
+# 需在服务器 .env 配置 ACR_REGISTRY / ACR_NAMESPACE 及密码密钥
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ai-kb-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-agent_kb}
+      MYSQL_USER: ${MYSQL_USER:-kb_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    # 生产不映射公网端口，仅容器网络内访问
+    volumes:
+      - ai_kb_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ${ACR_REGISTRY}/${ACR_NAMESPACE}/agent-kb-backend:latest
+    container_name: ai-kb-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-kb_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DB: ${MYSQL_DATABASE:-agent_kb}
+      EMBEDDING_API_KEY: ${DASHSCOPE_API_KEY}
+      SERVICE_API_KEY: ${SERVICE_API_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      QDRANT_HOST: ${QDRANT_HOST:-qdrant}
+      QDRANT_PORT: "6333"
+      QDRANT_COLLECTION: admin_documents
+    # 生产不映射公网端口，由 Nginx 反代
+    networks:
+      - default
+      - harness-net
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  frontend:
+    image: ${ACR_REGISTRY}/${ACR_NAMESPACE}/agent-kb-frontend:latest
+    container_name: ai-kb-frontend
+    restart: unless-stopped
+    # 生产不映射公网端口，由 Nginx 反代
+    depends_on:
+      - backend
+
+volumes:
+  ai_kb_mysql:
+
+networks:
+  harness-net:
+    external: true
