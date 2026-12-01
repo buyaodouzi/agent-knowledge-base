@@ -47,6 +47,7 @@ async def create_all(verbose: bool = True) -> list:
 async def seed_defaults(verbose: bool = True) -> None:
     """写入默认权限/角色/用户种子数据（幂等：仅在表为空时写入）。"""
     from app.models import (
+        AgentTool,
         Permission,
         Role,
         RolePermission,
@@ -65,6 +66,25 @@ async def seed_defaults(verbose: bool = True) -> None:
             for i, name in enumerate(perm_names, 1):
                 db.add(Permission(code=f"perm_{i}", name=name, module="admin", action="manage", is_active=1))
             await db.flush()
+
+        # Agent 工具注册表种子
+        if (await db.execute(select(AgentTool))).first() is None:
+            db.add(
+                AgentTool(
+                    code="calculator",
+                    name="calculator",
+                    description="计算一个数学表达式，支持 + - * / // % ** 和括号。",
+                    enabled=1,
+                )
+            )
+            db.add(
+                AgentTool(
+                    code="kb_search",
+                    name="kb_search",
+                    description="在知识库文档中检索与查询相关的内容，返回相关文档片段及出处。",
+                    enabled=1,
+                )
+            )
 
         # 角色种子
         if (await db.execute(select(Role))).first() is None:
