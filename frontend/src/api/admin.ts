@@ -34,6 +34,8 @@ export interface CatalogItem {
   status: string
   uploader_id: number | null
   uploaded_at: string
+  parameters?: Record<string, unknown> | null
+  entrypoint?: string | null
 }
 
 export interface DocumentItem {
@@ -104,6 +106,32 @@ function catalogApi(resource: string) {
 export const skillsApi = catalogApi('skills')
 export const mcpsApi = catalogApi('mcps')
 export const pluginsApi = catalogApi('plugins')
+
+// Skill 上传（multipart：含 .py 实现文件 + 参数 JSON Schema + 冒烟测试）
+export function uploadSkill(payload: {
+  file: File
+  name: string
+  version?: string
+  description?: string | null
+  parameters?: string
+  entrypoint?: string
+  smoke_test?: string
+}) {
+  const form = new FormData()
+  form.append('file', payload.file)
+  form.append('name', payload.name)
+  form.append('version', payload.version ?? '1.0.0')
+  if (payload.description) form.append('description', payload.description)
+  if (payload.parameters) form.append('parameters', payload.parameters)
+  if (payload.entrypoint) form.append('entrypoint', payload.entrypoint)
+  if (payload.smoke_test) form.append('smoke_test', payload.smoke_test)
+  return http
+    .post<CatalogItem>('/skills', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 30000,
+    })
+    .then((r) => r.data)
+}
 
 // ---------- RAG 文档 ----------
 export function listDocuments() {

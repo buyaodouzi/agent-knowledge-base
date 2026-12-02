@@ -49,6 +49,9 @@ services:
       QDRANT_COLLECTION: admin_documents
     ports:
       - "${BACKEND_PORT:-8001}:8000"
+    volumes:
+      # storage_dir 默认 "../storage" 在容器内解析为 /storage，持久化 skill/文档文件
+      - ai_kb_storage:/storage
     networks:
       - default
       - harness-net
@@ -67,6 +70,7 @@ services:
 
 volumes:
   ai_kb_mysql:
+  ai_kb_storage:
 
 networks:
   # 与 AI Platform 共享的跨项目网络（首次部署前需：docker network create harness-net）
