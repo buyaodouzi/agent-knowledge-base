@@ -30,9 +30,17 @@
     </el-table>
 
     <el-dialog v-model="dialogVisible" title="上传插件" width="480px">
-      <el-input v-model="form.name" placeholder="插件名称" style="margin-bottom: 12px" />
-      <el-input v-model="form.version" placeholder="版本号（如 1.0.0）" style="margin-bottom: 12px" />
-      <el-input v-model="form.description" placeholder="简介（可选）" />
+      <el-form label-width="55px">
+        <el-form-item label="名称">
+          <el-input v-model="form.name" placeholder="请输入插件名称" />
+        </el-form-item>
+        <el-form-item label="版本">
+          <el-input v-model="form.version" placeholder="如 1.0.0" />
+        </el-form-item>
+        <el-form-item label="简介">
+          <el-input v-model="form.description" placeholder="简介（可选）" />
+        </el-form-item>
+      </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="save">保存</el-button>

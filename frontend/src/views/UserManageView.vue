@@ -53,18 +53,17 @@
     </el-table>
 
     <!-- 编辑角色对话框 -->
-    <el-dialog v-model="editVisible" title="更改角色" width="420px">
+    <el-dialog v-model="editVisible" title="更改角色" width="480px">
       <p class="dialog-user">
         用户：{{ editingUser?.name }}（{{ editingUser?.username }}）
       </p>
-      <el-select
-        v-model="editRoleIds"
-        multiple
-        placeholder="选择角色（可多选）"
-        style="width: 100%"
-      >
-        <el-option v-for="r in store.roles" :key="r.id" :label="r.name" :value="r.id" />
-      </el-select>
+      <el-form label-width="55px">
+        <el-form-item label="角色">
+          <el-select v-model="editRoleIds" multiple placeholder="选择角色（可多选）">
+            <el-option v-for="r in store.roles" :key="r.id" :label="r.name" :value="r.id" />
+          </el-select>
+        </el-form-item>
+      </el-form>
       <template #footer>
         <el-button @click="editVisible = false">取消</el-button>
         <el-button type="primary" @click="saveEdit">保存</el-button>

@@ -20,9 +20,15 @@
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialogVisible" title="新增知识库" width="420px">
-      <el-input v-model="form.name" placeholder="知识库名称" style="margin-bottom: 12px" />
-      <el-input v-model="form.description" placeholder="描述（可选）" />
+    <el-dialog v-model="dialogVisible" title="新增知识库" width="480px">
+      <el-form label-width="55px">
+        <el-form-item label="名称">
+          <el-input v-model="form.name" placeholder="请输入知识库名称" />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="form.description" placeholder="描述（可选）" />
+        </el-form-item>
+      </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" @click="save">保存</el-button>

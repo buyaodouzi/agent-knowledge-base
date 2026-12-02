@@ -126,15 +126,16 @@
       :title="editingRole ? '编辑角色' : '新增角色'"
       width="480px"
     >
-      <el-input v-model="roleForm.name" placeholder="角色名称" style="margin-bottom: 12px" />
-      <el-select
-        v-model="roleForm.permissionIds"
-        multiple
-        placeholder="选择权限（可多选）"
-        style="width: 100%"
-      >
-        <el-option v-for="p in store.permissions" :key="p.id" :label="p.name" :value="p.id" />
-      </el-select>
+      <el-form label-width="55px">
+        <el-form-item label="名称">
+          <el-input v-model="roleForm.name" placeholder="请输入角色名称" />
+        </el-form-item>
+        <el-form-item label="权限">
+          <el-select v-model="roleForm.permissionIds" multiple placeholder="选择权限（可多选）">
+            <el-option v-for="p in store.permissions" :key="p.id" :label="p.name" :value="p.id" />
+          </el-select>
+        </el-form-item>
+      </el-form>
       <template #footer>
         <el-button @click="roleDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="saveRole">保存</el-button>
@@ -142,8 +143,12 @@
     </el-dialog>
 
     <!-- 新增权限对话框 -->
-    <el-dialog v-model="permDialogVisible" title="新增权限" width="420px">
-      <el-input v-model="permForm.name" placeholder="权限名称" />
+    <el-dialog v-model="permDialogVisible" title="新增权限" width="480px">
+      <el-form label-width="55px">
+        <el-form-item label="名称">
+          <el-input v-model="permForm.name" placeholder="请输入权限名称" />
+        </el-form-item>
+      </el-form>
       <template #footer>
         <el-button @click="permDialogVisible = false">取消</el-button>
         <el-button type="primary" @click="savePermission">保存</el-button>

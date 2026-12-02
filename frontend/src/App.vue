@@ -113,6 +113,12 @@ function onLogout() {
   flex: 1;
   overflow-y: auto;
   padding: 8px 0;
+  /* 深色侧栏不显示滚动条 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.menu::-webkit-scrollbar {
+  width: 0;
 }
 .menu-item {
   display: flex;
@@ -167,5 +173,12 @@ function onLogout() {
   padding: 20px;
   background: #f5f7fa;
   box-sizing: border-box;
+  /* 隐藏纵向滚动条，但保留滚动能力（滚轮 / 触控板仍可滚动） */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.content::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 </style>
