@@ -50,5 +50,5 @@ jobs:
           script: |
             cd /opt/agent-knowledge-base
             docker compose -f deploy/docker-compose.prod.yml --env-file .env pull
-            docker compose -f deploy/docker-compose.prod.yml --env-file .env up -d
+            docker compose -f deploy/docker-compose.prod.yml --env-file .env up -d --force-recreate
             docker image prune -f
