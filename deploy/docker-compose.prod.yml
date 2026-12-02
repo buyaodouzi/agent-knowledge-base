@@ -43,6 +43,9 @@ services:
       QDRANT_PORT: "6333"
       QDRANT_COLLECTION: admin_documents
     # 生产不映射公网端口，由 Nginx 反代
+    volumes:
+      # storage_dir 默认 "../storage" 在容器内解析为 /storage，持久化 skill 包与依赖
+      - ai_kb_storage:/storage
     networks:
       - default
       - harness-net
@@ -61,6 +64,7 @@ services:
 
 volumes:
   ai_kb_mysql:
+  ai_kb_storage:
 
 networks:
   harness-net:

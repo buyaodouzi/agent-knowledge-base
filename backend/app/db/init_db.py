@@ -1,4 +1,7 @@
-"""app/db/init_db.py —— 开发期建表：按 ORM 模型创建全部表（异步版）。
+"""app/db/init_db.py —— 建表 + 轻量自动迁移 + 种子数据（异步版）。
+
+流程：create_all（建缺失表）→ auto_migrate（补缺失列）→ seed_defaults（种子数据）。
+启动时由容器 entrypoint 执行，因此「模型新增字段」在云端部署后能自动补齐，无需手工 ALTER。
 
 用法：
     cd backend
@@ -42,6 +45,55 @@ async def create_all(verbose: bool = True) -> list:
         if skipped:
             print(f"已存在、未改动 {len(skipped)} 张")
     return created
+
+
+async def auto_migrate(verbose: bool = True) -> list[tuple[str, str]]:
+    """给已存在的表补齐缺失的列（轻量自动迁移，避免线上手工 ALTER / DROP 重建）。
+
+    为什么需要：create_all 只建「不存在的表」，不会给已存在的表加列。
+    模型加了字段后，老库的表结构就落后于代码，查询会报 Unknown column。
+
+    做法：对比 ORM 元数据与数据库实际列，对缺失列执行 ALTER TABLE ADD COLUMN。
+    只做「加列」，不改类型、不删列、不改约束（那是 Alembic 的职责）。
+    """
+    from sqlalchemy import text
+    from sqlalchemy.dialects import mysql
+    from sqlalchemy.schema import CreateColumn
+
+    dialect = mysql.dialect()
+    added: list[tuple[str, str]] = []
+
+    async with engine.begin() as conn:
+        def _existing(sync_conn) -> dict[str, set[str]]:
+            insp = inspect(sync_conn)
+            return {
+                t: {c["name"] for c in insp.get_columns(t)}
+                for t in insp.get_table_names()
+            }
+
+        existing = await conn.run_sync(_existing)
+
+        for table_name, table in Base.metadata.tables.items():
+            have = existing.get(table_name)
+            if have is None:
+                continue  # 表不存在，由 create_all 负责
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl = str(CreateColumn(col).compile(dialect=dialect))
+                await conn.execute(
+                    text(f"ALTER TABLE `{table_name}` ADD COLUMN {ddl}")
+                )
+                added.append((table_name, col.name))
+
+    if verbose:
+        if added:
+            print(f"自动迁移：补齐 {len(added)} 个缺失列")
+            for t, c in added:
+                print(f"  + {t}.{c}")
+        else:
+            print("自动迁移：无缺失列")
+    return added
 
 
 async def seed_defaults(verbose: bool = True) -> None:
@@ -163,6 +215,7 @@ async def _main() -> int:
 
     try:
         await create_all()
+        await auto_migrate()
         await seed_defaults()
     except Exception as exc:
         print(f"[错误] 建表或种子失败：{exc}")
