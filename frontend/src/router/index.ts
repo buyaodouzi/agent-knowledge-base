@@ -45,6 +45,24 @@ const routes = [
     component: () => import('@/views/KnowledgeBaseView.vue'),
     meta: { title: '知识库管理' },
   },
+  {
+    path: '/llm',
+    name: 'llm',
+    component: () => import('@/views/LlmManageView.vue'),
+    meta: { title: '模型管理' },
+  },
+  {
+    path: '/agents',
+    name: 'agents',
+    component: () => import('@/views/AgentManageView.vue'),
+    meta: { title: 'Agent 管理' },
+  },
+  {
+    path: '/quota',
+    name: 'quota',
+    component: () => import('@/views/QuotaManageView.vue'),
+    meta: { title: '额度管理' },
+  },
 ]
 
 const router = createRouter({

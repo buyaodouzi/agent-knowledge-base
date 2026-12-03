@@ -42,6 +42,7 @@ services:
       EMBEDDING_API_KEY: ${DASHSCOPE_API_KEY:-}
       SERVICE_API_KEY: ${SERVICE_API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:-}
+      LLM_KEY_MASTER_KEY: ${LLM_KEY_MASTER_KEY:-}
       # 生产：Qdrant 在共享网络（AI Platform 的 qdrant 容器名）
       # 本地开发：在 .env 里覆盖为 host.docker.internal
       QDRANT_HOST: ${QDRANT_HOST:-qdrant}

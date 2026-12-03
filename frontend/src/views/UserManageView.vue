@@ -1,4 +1,4 @@
-<!-- UserManageView.vue —— 用户管理：查询 + 用户列表（账号/名称/邮箱/角色）+ 启用禁用 + 编辑更改角色。 -->
+<!-- UserManageView.vue —— 用户管理：查询 + 用户列表 + 启用禁用 + 编辑角色 + 分配模型（落库）。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -38,7 +38,15 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="170">
+      <el-table-column label="模型" min-width="200">
+        <template #default="{ row }">
+          <template v-if="row.models?.length">
+            <el-tag v-for="m in row.models" :key="m" size="small" class="model-tag">{{ m }}</el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="230">
         <template #default="{ row }">
           <el-button
             link
@@ -48,6 +56,7 @@
             {{ row.is_active ? '禁用' : '启用' }}
           </el-button>
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+          <el-button link type="primary" @click="openModel(row)">模型</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -69,6 +78,29 @@
         <el-button type="primary" @click="saveEdit">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 分配模型对话框 -->
+    <el-dialog v-model="modelVisible" title="分配模型" width="480px">
+      <p class="dialog-user">
+        用户：{{ modelUser?.name }}（{{ modelUser?.username }}）
+      </p>
+      <el-form label-width="55px">
+        <el-form-item label="模型">
+          <el-select
+            v-model="editModelIds"
+            multiple
+            placeholder="选择已启用的模型（可多选）"
+            style="width: 100%"
+          >
+            <el-option v-for="m in enabledModels" :key="m.id" :label="m.model" :value="m.id" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="modelVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveModels">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -77,7 +109,13 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 
-import type { AdminUser } from '@/api/admin'
+import {
+  getUserModels,
+  listLlmProviders,
+  setUserModels,
+  type AdminUser,
+  type LlmProvider,
+} from '@/api/admin'
 import { useAdminStore } from '@/stores/admin'
 
 const store = useAdminStore()
@@ -90,6 +128,14 @@ const keyword = ref('')
 const editVisible = ref(false)
 const editingUser = ref<AdminUser | null>(null)
 const editRoleIds = ref<number[]>([])
+
+// 已启用的模型（来自后端 /llm-providers，enabled=1）
+const enabledModels = ref<LlmProvider[]>([])
+
+// 分配模型弹窗
+const modelVisible = ref(false)
+const modelUser = ref<AdminUser | null>(null)
+const editModelIds = ref<number[]>([])
 
 const filteredUsers = computed(() => {
   const k = keyword.value.trim().toLowerCase()
@@ -115,6 +161,38 @@ function saveEdit() {
   }
   editVisible.value = false
 }
+
+async function openModel(row: AdminUser) {
+  modelUser.value = row
+  try {
+    const [all, assigned] = await Promise.all([
+      listLlmProviders(),
+      getUserModels(row.id),
+    ])
+    enabledModels.value = all.filter((m) => m.enabled === 1)
+    // 已分配则回显；否则默认选择第一个已启用模型
+    editModelIds.value = assigned.length
+      ? [...assigned]
+      : enabledModels.value[0]
+        ? [enabledModels.value[0].id]
+        : []
+  } catch {
+    enabledModels.value = []
+    editModelIds.value = []
+  }
+  modelVisible.value = true
+}
+
+async function saveModels() {
+  if (!modelUser.value) return
+  try {
+    await setUserModels(modelUser.value.id, editModelIds.value)
+    ElMessage.success('已保存')
+    modelVisible.value = false
+  } catch {
+    ElMessage.error('保存失败')
+  }
+}
 </script>
 
 <style scoped>
@@ -134,7 +212,8 @@ function saveEdit() {
   background: #fff;
   border-radius: 8px;
 }
-.role-tag {
+.role-tag,
+.model-tag {
   margin-right: 6px;
 }
 .dialog-user {

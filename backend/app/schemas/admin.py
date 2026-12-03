@@ -11,6 +11,7 @@ class UserOut(BaseModel):
     email: str | None
     role_ids: list[int]
     is_active: bool
+    models: list[str] = []
 
 
 class RoleOut(BaseModel):
@@ -104,3 +105,136 @@ class McpConfigCreate(BaseModel):
 class McpCallRequest(BaseModel):
     name: str
     arguments: dict = {}
+
+
+# ---------- 模型接入（llm_provider）----------
+class LlmProviderOut(BaseModel):
+    id: int
+    purpose: int
+    provider: str
+    model: str
+    api_base: str | None
+    has_key: bool
+    api_key_masked: str
+    dimension: int | None
+    is_default: int
+    enabled: int
+    remark: str | None
+    created_at: datetime
+
+
+class LlmProviderCreate(BaseModel):
+    purpose: int = 1  # 1对话 2嵌入 3重排
+    provider: str
+    model: str
+    api_base: str | None = None
+    api_key: str | None = None
+    is_default: int = 0
+    enabled: int = 1
+    remark: str | None = None
+
+
+class LlmProviderUpdate(BaseModel):
+    provider: str | None = None
+    model: str | None = None
+    api_base: str | None = None
+    api_key: str | None = None  # 传空字符串表示不修改
+    is_default: int | None = None
+    enabled: int | None = None
+    remark: str | None = None
+
+
+class ModelCatalogItem(BaseModel):
+    provider: str
+    api_base: str
+    models: list[str]
+
+
+class QuotaItemOut(BaseModel):
+    user_id: int
+    username: str
+    name: str
+    models: list[str]
+    model_ids: list[int]
+    quota_tokens: int
+    used_tokens: int
+    quota_points: float = 0
+    used_points: float = 0
+    enabled: int
+
+
+class RechargeIn(BaseModel):
+    user_id: int
+    amount_yuan: float
+
+
+class RechargeOut(BaseModel):
+    ok: bool
+    points: float
+    quota_points: float
+    used_points: float
+
+
+class QuotaUpsert(BaseModel):
+    quota_tokens: int = 0
+    quota_points: float = 0
+    enabled: int = 1
+    model_ids: list[int] = []
+
+
+class UserWithModelsOut(BaseModel):
+    user_id: int
+    username: str
+    name: str
+    models: list[str]
+    model_ids: list[int]
+
+
+class QuotaPoolOut(BaseModel):
+    total_quota: int
+
+
+class QuotaPoolIn(BaseModel):
+    total_quota: int
+
+
+class UsageItemOut(BaseModel):
+    model_id: int
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    count: int
+    points: float = 0
+
+
+class UsageRecordIn(BaseModel):
+    user_id: int
+    llm_provider_id: int
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int | None = None
+
+
+class QuotaCheckOut(BaseModel):
+    allowed: bool
+    remaining: int | None = None
+
+
+class QuotaConsumeIn(BaseModel):
+    username: str
+    model: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+class QuotaConsumeOut(BaseModel):
+    ok: bool
+    remaining: int | None = None
+
+
+class ModelConfigOut(BaseModel):
+    provider: str
+    model: str
+    api_base: str
+    api_key: str

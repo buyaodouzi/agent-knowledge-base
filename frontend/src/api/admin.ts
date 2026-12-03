@@ -8,6 +8,7 @@ export interface AdminUser {
   email: string | null
   role_ids: number[]
   is_active: boolean
+  models: string[]
 }
 
 export interface AdminRole {
@@ -207,4 +208,140 @@ export function createKnowledgeBase(name: string, description?: string) {
 }
 export function deleteKnowledgeBase(id: number) {
   return http.delete(`/knowledge-bases/${id}`).then((r) => r.data)
+}
+
+// ---------- 模型接入（LLM 管理）----------
+export interface LlmProvider {
+  id: number
+  purpose: number
+  provider: string
+  model: string
+  api_base: string | null
+  has_key: boolean
+  api_key_masked: string
+  dimension: number | null
+  is_default: number
+  enabled: number
+  remark: string | null
+  created_at: string
+}
+
+export function listLlmProviders() {
+  return http.get<LlmProvider[]>('/llm-providers').then((r) => r.data)
+}
+export function createLlmProvider(payload: {
+  purpose?: number
+  provider: string
+  model: string
+  api_base?: string | null
+  api_key?: string | null
+  is_default?: number
+  enabled?: number
+  remark?: string | null
+}) {
+  return http.post<LlmProvider>('/llm-providers', payload).then((r) => r.data)
+}
+export function updateLlmProvider(
+  id: number,
+  payload: Partial<{
+    provider: string
+    model: string
+    api_base: string | null
+    api_key: string | null
+    is_default: number
+    enabled: number
+    remark: string | null
+  }>,
+) {
+  return http.patch<LlmProvider>(`/llm-providers/${id}`, payload).then((r) => r.data)
+}
+export function deleteLlmProvider(id: number) {
+  return http.delete(`/llm-providers/${id}`).then((r) => r.data)
+}
+
+export interface ModelCatalogItem {
+  provider: string
+  api_base: string
+  models: string[]
+}
+export function getLlmCatalog() {
+  return http.get<ModelCatalogItem[]>('/llm-providers/catalog').then((r) => r.data)
+}
+
+export function getUserModels(userId: number) {
+  return http.get<number[]>(`/users/${userId}/models`).then((r) => r.data)
+}
+export function setUserModels(userId: number, modelIds: number[]) {
+  return http.put<number[]>(`/users/${userId}/models`, modelIds).then((r) => r.data)
+}
+
+export interface QuotaItem {
+  user_id: number
+  username: string
+  name: string
+  models: string[]
+  model_ids: number[]
+  quota_tokens: number
+  used_tokens: number
+  quota_points: number
+  used_points: number
+  enabled: number
+}
+export function listQuota() {
+  return http.get<QuotaItem[]>('/llm/quota').then((r) => r.data)
+}
+export function upsertQuota(
+  userId: number,
+  payload: {
+    quota_tokens?: number
+    quota_points?: number
+    enabled: number
+    model_ids: number[]
+  },
+) {
+  return http.put<QuotaItem>(`/llm/quota/${userId}`, payload).then((r) => r.data)
+}
+export function rechargeQuota(userId: number, amountYuan: number) {
+  return http
+    .post<{ ok: boolean; points: number; quota_points: number; used_points: number }>(
+      '/llm/quota/recharge',
+      { user_id: userId, amount_yuan: amountYuan },
+    )
+    .then((r) => r.data)
+}
+
+export interface UserWithModels {
+  user_id: number
+  username: string
+  name: string
+  models: string[]
+  model_ids: number[]
+}
+export function listUsersWithModels() {
+  return http.get<UserWithModels[]>('/users/with-models').then((r) => r.data)
+}
+
+export function getQuotaPool() {
+  return http.get<{ total_quota: number }>('/llm/quota/pool').then((r) => r.data)
+}
+export function setQuotaPool(totalQuota: number) {
+  return http
+    .put<{ total_quota: number }>('/llm/quota/pool', { total_quota: totalQuota })
+    .then((r) => r.data)
+}
+
+export interface UsageItem {
+  model_id: number
+  model: string
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  count: number
+  points: number
+}
+export function queryUsage(userId: number, start?: string, end?: string) {
+  const params: Record<string, string> = { user_id: String(userId) }
+  if (start) params.start = start
+  if (end) params.end = end
+  return http.get<UsageItem[]>('/llm/quota/usage', { params }).then((r) => r.data)
 }

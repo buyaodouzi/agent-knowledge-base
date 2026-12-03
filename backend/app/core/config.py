@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_temperature: float = 0.2
     llm_max_tokens: int = 2048
+    # 模型 API Key 落库加密用的 Fernet 主密钥（urlsafe base64 的 32 字节）；
+    # 为空时从 JWT_SECRET 派生（仅开发环境可用，生产必须显式配置）。
+    llm_key_master_key: str = ""
 
     # ---------- 嵌入模型 ----------
     # provider 可选值：ollama（本地 Ollama）/ api（云端 OpenAI 兼容接口）/ local（本地 sentence-transformers）

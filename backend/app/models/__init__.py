@@ -35,19 +35,24 @@ from app.models.chunk import Chunk
 from app.models.document import Document
 from app.models.knowledge_base import KnowledgeBase
 from app.models.llm_provider import LlmProvider
+from app.models.llm_usage_log import LlmUsageLog
 from app.models.message import Message
 from app.models.permission import Permission
+from app.models.recharge_log import RechargeLog
 from app.models.retrieval_log import RetrievalLog
 from app.models.role import Role
 from app.models.role_permission import RolePermission
 from app.models.skill import Skill
+from app.models.system_config import SystemConfig
 from app.models.mcp import Mcp
 from app.models.user_credential import UserCredential
 from app.models.user_info import UserInfo
 from app.models.user_knowledge_base import UserKnowledgeBase
 from app.models.user_login import UserLogin
 from app.models.user_login_log import UserLoginLog
+from app.models.user_model import UserModel
 from app.models.user_platform import UserPlatform
+from app.models.user_quota import UserQuota
 from app.models.user_role import UserRole
 from app.models.user_token import UserToken
 from app.models.verify_code import VerifyCode
@@ -80,8 +85,13 @@ __all__ = [
     "Message",
     "ChatFeedback",
     "RetrievalLog",
+    "RechargeLog",
     # Agent 与模型
     "AgentRun",
     "AgentTool",
     "LlmProvider",
+    "LlmUsageLog",
+    "UserModel",
+    "UserQuota",
+    "SystemConfig",
 ]

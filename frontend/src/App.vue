@@ -36,8 +36,11 @@ import { type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
+  Avatar,
   Collection,
+  Coin,
   Connection,
+  Cpu,
   Folder,
   Lock,
   MagicStick,
@@ -61,6 +64,9 @@ const menuItems: MenuItem[] = [
   { label: 'MCP 管理', path: '/mcps', icon: Connection },
   { label: 'RAG 文档管理', path: '/documents', icon: Collection },
   { label: '知识库管理', path: '/knowledge-bases', icon: Folder },
+  { label: '模型管理', path: '/llm', icon: Cpu },
+  { label: 'Agent 管理', path: '/agents', icon: Avatar },
+  { label: '额度管理', path: '/quota', icon: Coin },
 ]
 
 const route = useRoute()

@@ -1,0 +1,305 @@
+<!-- LlmManageView.vue —— 模型管理：新增（按厂商批量）/ 编辑（Key 与启停）/ 删除，已接后端。 -->
+<template>
+  <div class="page">
+    <div class="page-header">
+      <div>
+        <h2 class="page-title">模型管理</h2>
+      </div>
+      <div class="header-actions">
+        <el-button type="primary" @click="openCreate">新增模型</el-button>
+      </div>
+    </div>
+
+    <el-table :data="sortedRows" class="table" empty-text="暂无模型">
+      <el-table-column prop="provider" label="厂商" width="140" />
+      <el-table-column prop="model" label="模型名" min-width="180" />
+      <el-table-column prop="api_base" label="接口地址" min-width="240" />
+      <el-table-column label="密钥" width="130">
+        <template #default="{ row }">
+          {{ row.has_key ? row.api_key_masked : '-' }}
+        </template>
+      </el-table-column>
+      <el-table-column label="默认" width="80">
+        <template #default="{ row }">
+          <el-tag v-if="row.is_default === 1" size="small" type="warning">默认</el-tag>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <el-tag size="small" :type="row.enabled === 1 ? 'success' : 'danger'">
+            {{ row.enabled === 1 ? '启用' : '停用' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="150">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+          <el-button link type="danger" @click="onDelete(row)">删除</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <!-- 新增模型弹窗：选厂商 → 静态展示该厂商所有模型 → 填 Key 一次性批量入库 -->
+    <el-dialog v-model="createVisible" title="新增模型" width="520px">
+      <el-form label-width="70px" autocomplete="off">
+        <el-form-item label="厂商" required>
+          <el-select v-model="createForm.vendor" placeholder="请选择厂商" style="width: 100%">
+            <el-option v-for="v in vendorOptions" :key="v" :label="v" :value="v" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="模型">
+          <div class="model-list">
+            <template v-if="modelOptions.length">
+              <el-tag v-for="m in modelOptions" :key="m" size="small" class="model-tag">{{ m }}</el-tag>
+            </template>
+            <span v-else class="model-empty">该厂商暂无模型</span>
+          </div>
+        </el-form-item>
+        <el-form-item label="密钥" required>
+          <el-input
+            v-model="createForm.apiKey"
+            type="text"
+            :class="{ 'masked-input': !revealCreateKey }"
+            autocomplete="off"
+            placeholder="请输入 API Key（加密存储）"
+          >
+            <template #suffix>
+              <el-icon class="eye-toggle" @click="revealCreateKey = !revealCreateKey">
+                <Hide v-if="revealCreateKey" />
+                <View v-else />
+              </el-icon>
+            </template>
+          </el-input>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" @click="confirmCreate">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 编辑模型弹窗：只改 Key 与 启用/停用 -->
+    <el-dialog v-model="editVisible" title="编辑模型" width="520px">
+      <el-form label-width="70px" autocomplete="off">
+        <el-form-item label="厂商">
+          <el-input :model-value="editingRow?.provider" disabled />
+        </el-form-item>
+        <el-form-item label="模型">
+          <el-input :model-value="editingRow?.model" disabled />
+        </el-form-item>
+        <el-form-item label="密钥">
+          <el-input
+            v-model="editForm.apiKey"
+            type="text"
+            :class="{ 'masked-input': !revealEditKey }"
+            autocomplete="off"
+            placeholder="留空则不修改"
+          >
+            <template #suffix>
+              <el-icon class="eye-toggle" @click="revealEditKey = !revealEditKey">
+                <Hide v-if="revealEditKey" />
+                <View v-else />
+              </el-icon>
+            </template>
+          </el-input>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="editForm.enabled" active-text="启用" inactive-text="停用" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editVisible = false">取消</el-button>
+        <el-button type="primary" @click="confirmEdit">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Hide, View } from '@element-plus/icons-vue'
+import {
+  createLlmProvider,
+  deleteLlmProvider,
+  getLlmCatalog,
+  listLlmProviders,
+  updateLlmProvider,
+  type LlmProvider,
+  type ModelCatalogItem,
+} from '@/api/admin'
+
+const rows = ref<LlmProvider[]>([])
+const catalog = ref<ModelCatalogItem[]>([])
+
+const vendorOptions = computed(() => catalog.value.map((c) => c.provider))
+const vendorModels = computed<Record<string, string[]>>(() =>
+  Object.fromEntries(catalog.value.map((c) => [c.provider, c.models])),
+)
+const vendorApiBase = computed<Record<string, string>>(() =>
+  Object.fromEntries(catalog.value.map((c) => [c.provider, c.api_base])),
+)
+
+const sortedRows = computed(() =>
+  [...rows.value].sort(
+    (a, b) => a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model),
+  ),
+)
+
+async function load() {
+  try {
+    const [list, cat] = await Promise.all([listLlmProviders(), getLlmCatalog()])
+    rows.value = list
+    catalog.value = cat
+  } catch {
+    ElMessage.error('加载模型列表失败')
+  }
+}
+
+onMounted(load)
+
+// ---------- 新增（按厂商批量入库）----------
+const createVisible = ref(false)
+const createForm = reactive({ vendor: '', apiKey: '' })
+const revealCreateKey = ref(false)
+
+const modelOptions = computed(() => vendorModels.value[createForm.vendor] ?? [])
+
+function openCreate() {
+  createForm.vendor = catalog.value[0]?.provider ?? ''
+  createForm.apiKey = ''
+  revealCreateKey.value = false
+  createVisible.value = true
+}
+
+async function confirmCreate() {
+  if (!createForm.vendor) {
+    ElMessage.warning('请选择厂商')
+    return
+  }
+  if (!createForm.apiKey) {
+    ElMessage.warning('请输入密钥')
+    return
+  }
+  const models = vendorModels.value[createForm.vendor] ?? []
+  if (models.length === 0) {
+    ElMessage.warning('该厂商暂无模型')
+    return
+  }
+  // 过滤掉已存在的模型，避免重复入库
+  const existing = new Set(
+    rows.value.filter((r) => r.provider === createForm.vendor).map((r) => r.model),
+  )
+  const toCreate = models.filter((m) => !existing.has(m))
+  if (toCreate.length === 0) {
+    ElMessage.info('该厂商的模型已全部存在')
+    createVisible.value = false
+    return
+  }
+  try {
+    await Promise.all(
+      toCreate.map((m) =>
+        createLlmProvider({
+          provider: createForm.vendor,
+          model: m,
+          api_base: vendorApiBase.value[createForm.vendor] ?? '',
+          api_key: createForm.apiKey,
+        }),
+      ),
+    )
+    ElMessage.success(`已新增 ${toCreate.length} 个模型`)
+    createVisible.value = false
+    await load()
+  } catch {
+    ElMessage.error('新增失败')
+  }
+}
+
+// ---------- 编辑（仅 Key 与 启用/停用）----------
+const editVisible = ref(false)
+const editingId = ref<number | null>(null)
+const editingRow = ref<LlmProvider | null>(null)
+const editForm = reactive({ apiKey: '', enabled: true })
+const revealEditKey = ref(false)
+
+function openEdit(row: LlmProvider) {
+  editingId.value = row.id
+  editingRow.value = row
+  editForm.apiKey = ''
+  editForm.enabled = row.enabled === 1
+  revealEditKey.value = false
+  editVisible.value = true
+}
+
+async function confirmEdit() {
+  const row = rows.value.find((r) => r.id === editingId.value)
+  if (!row) return
+  try {
+    await updateLlmProvider(row.id, {
+      api_key: editForm.apiKey || undefined,
+      enabled: editForm.enabled ? 1 : 0,
+    })
+    ElMessage.success('已保存')
+    editVisible.value = false
+    await load()
+  } catch {
+    ElMessage.error('保存失败')
+  }
+}
+
+// ---------- 删除（二次确认）----------
+function onDelete(row: LlmProvider) {
+  ElMessageBox.confirm(`确定删除模型「${row.model}」吗？删除后不可恢复。`, '删除确认', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning',
+  })
+    .then(async () => {
+      await deleteLlmProvider(row.id)
+      ElMessage.success('已删除')
+      await load()
+    })
+    .catch(() => {})
+}
+</script>
+
+<style scoped>
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.page-title {
+  margin: 0;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.table {
+  background: #fff;
+  border-radius: 8px;
+}
+.model-list {
+  min-height: 24px;
+}
+.model-tag {
+  margin-right: 6px;
+}
+.model-empty {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.eye-toggle {
+  cursor: pointer;
+  color: var(--el-text-color-secondary);
+}
+/* 用 type=text + CSS 掩码规避浏览器密码管理器 */
+.masked-input :deep(.el-input__inner) {
+  -webkit-text-security: disc;
+}
+</style>
