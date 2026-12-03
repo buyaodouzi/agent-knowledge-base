@@ -34,12 +34,6 @@ const routes = [
     meta: { title: 'MCP 管理' },
   },
   {
-    path: '/plugins',
-    name: 'plugins',
-    component: () => import('@/views/PluginManageView.vue'),
-    meta: { title: '插件管理' },
-  },
-  {
     path: '/documents',
     name: 'documents',
     component: () => import('@/views/RagDocView.vue'),

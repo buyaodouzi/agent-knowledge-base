@@ -1,4 +1,4 @@
-// frontend/src/api/admin.ts —— 管理后台接口封装（用户/角色/权限/skill/mcp/插件）。
+// frontend/src/api/admin.ts —— 管理后台接口封装（用户/角色/权限/skill/mcp）。
 import http from './http'
 
 export interface AdminUser {
@@ -96,7 +96,7 @@ export function togglePermissionStatus(id: number) {
   return http.patch<AdminPermission>(`/permissions/${id}/status`).then((r) => r.data)
 }
 
-// ---------- 通用 catalog（skill / mcp / plugin 结构相同）----------
+// ---------- 通用 catalog（skill / mcp 结构相同）----------
 function catalogApi(resource: string) {
   return {
     list: () => http.get<CatalogItem[]>(`/${resource}`).then((r) => r.data),
@@ -112,7 +112,6 @@ function catalogApi(resource: string) {
 
 export const skillsApi = catalogApi('skills')
 export const mcpsApi = catalogApi('mcps')
-export const pluginsApi = catalogApi('plugins')
 
 // 注册 MCP 连接（连接远程 http 端点）
 export function createMcpConfig(payload: {

@@ -39,7 +39,6 @@ import {
   Collection,
   Connection,
   Folder,
-  Grid,
   Lock,
   MagicStick,
   User,
@@ -60,7 +59,6 @@ const menuItems: MenuItem[] = [
   { label: '权限管理', path: '/permissions', icon: Lock },
   { label: 'Skill 管理', path: '/skills', icon: MagicStick },
   { label: 'MCP 管理', path: '/mcps', icon: Connection },
-  { label: '插件管理', path: '/plugins', icon: Grid },
   { label: 'RAG 文档管理', path: '/documents', icon: Collection },
   { label: '知识库管理', path: '/knowledge-bases', icon: Folder },
 ]

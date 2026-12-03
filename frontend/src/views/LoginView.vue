@@ -3,7 +3,7 @@
   <div class="login-page">
     <div class="login-card">
       <h2 class="login-title">管理后台</h2>
-      <p class="login-subtitle">用户 / 权限 / Skill / MCP / 插件 / RAG 文档管理</p>
+      <p class="login-subtitle">用户 / 权限 / Skill / MCP / RAG 文档管理</p>
       <el-input
         v-model="username"
         placeholder="用户名"

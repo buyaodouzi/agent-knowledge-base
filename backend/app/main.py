@@ -1,6 +1,6 @@
 """应用入口：创建 FastAPI 实例、注册路由、健康检查。
 
-管理后台后端：提供用户/角色/权限/skill/mcp/插件管理接口。
+管理后台后端：提供用户/角色/权限/skill/mcp/文档管理接口。
 """
 from __future__ import annotations
 

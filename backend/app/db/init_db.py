@@ -114,7 +114,7 @@ async def seed_defaults(verbose: bool = True) -> None:
     async with async_session_factory() as db:
         # 权限种子
         if (await db.execute(select(Permission))).first() is None:
-            perm_names = ["用户管理", "角色管理", "权限管理", "Skill 管理", "MCP 管理", "插件管理", "文档管理"]
+            perm_names = ["用户管理", "角色管理", "权限管理", "Skill 管理", "MCP 管理", "文档管理"]
             for i, name in enumerate(perm_names, 1):
                 db.add(Permission(code=f"perm_{i}", name=name, module="admin", action="manage", is_active=1))
             await db.flush()
@@ -148,7 +148,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             perms = list((await db.execute(select(Permission).order_by(Permission.id))).scalars())
             for p in perms:  # 管理员：全部权限
                 db.add(RolePermission(role_id=admin_role.id, permission_id=p.id))
-            for p in perms[3:]:  # 运营：skill/mcp/插件/文档
+            for p in perms[3:]:  # 运营：skill/mcp/文档
                 db.add(RolePermission(role_id=op_role.id, permission_id=p.id))
 
         # 用户种子
