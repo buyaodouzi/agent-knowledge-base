@@ -89,23 +89,20 @@ async def create_mcp(
     if not name:
         raise HTTPException(400, "MCP 名称不能为空")
 
-    mcp_type = payload.mcp_type or "stdio"
-    if mcp_type == "stdio" and not (payload.command or "").strip():
-        raise HTTPException(400, "stdio 类型需填写启动命令")
-    if mcp_type == "http" and not (payload.url or "").strip():
-        raise HTTPException(400, "http 类型需填写端点 URL")
-    if mcp_type not in {"stdio", "http"}:
-        raise HTTPException(400, "mcp_type 仅支持 stdio / http")
+    description = (payload.description or "").strip()
+    if not description:
+        raise HTTPException(400, "简介不能为空")
+
+    url = (payload.url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "端点 URL 需以 http:// 或 https:// 开头")
 
     mcp = Mcp(
         name=name,
         version=payload.version or "1.0.0",
-        description=payload.description,
-        mcp_type=mcp_type,
-        command=payload.command.strip() if payload.command else None,
-        args=payload.args,
-        env=payload.env,
-        url=payload.url.strip() if payload.url else None,
+        description=description,
+        mcp_type="http",
+        url=url,
         status="draft",
         uploader_id=current_user.id,
     )

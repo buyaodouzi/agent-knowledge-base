@@ -42,6 +42,7 @@ export interface CatalogItem {
   args?: unknown[] | null
   env?: Record<string, unknown> | null
   url?: string | null
+  storage_path?: string | null
 }
 
 export interface DocumentItem {
@@ -113,16 +114,12 @@ export const skillsApi = catalogApi('skills')
 export const mcpsApi = catalogApi('mcps')
 export const pluginsApi = catalogApi('plugins')
 
-// 新增 MCP（自研：注册一个可运行的 MCP 服务器配置）
+// 注册 MCP 连接（连接远程 http 端点）
 export function createMcpConfig(payload: {
   name: string
   version?: string
   description?: string | null
-  mcp_type: 'stdio' | 'http'
-  command?: string
-  args?: unknown[]
-  env?: Record<string, unknown>
-  url?: string
+  url: string
 }) {
   return http.post<CatalogItem>('/mcps', payload).then((r) => r.data)
 }

@@ -93,16 +93,12 @@ class McpOut(CatalogItemOut):
 
 
 class McpConfigCreate(BaseModel):
-    """「新增 MCP」配置入参：stdio 需 command，http 需 url。"""
+    """「注册 MCP 连接」入参：连接远程 http 端点。"""
 
     name: str
     version: str = "1.0.0"
     description: str | None = None
-    mcp_type: str = "stdio"
-    command: str | None = None
-    args: list | None = None
-    env: dict | None = None
-    url: str | None = None
+    url: str
 
 
 class McpCallRequest(BaseModel):
