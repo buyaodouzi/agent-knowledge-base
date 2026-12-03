@@ -103,3 +103,8 @@ class McpConfigCreate(BaseModel):
     args: list | None = None
     env: dict | None = None
     url: str | None = None
+
+
+class McpCallRequest(BaseModel):
+    name: str
+    arguments: dict = {}

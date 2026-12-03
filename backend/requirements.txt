@@ -23,5 +23,8 @@ faiss-cpu           # 本地向量索引
 qdrant-client       # Qdrant 向量库客户端
 langchain-text-splitters  # 递归字符切分
 
+# MCP 运行时宿主（连接 stdio/http MCP 服务器，加载/调用 tools）
+mcp==1.30.0         # 锁版本：2.x 有破坏性 API 变更（stdio_client/ClientSession 行为不同）
+
 # 测试
 pytest              # 测试框架

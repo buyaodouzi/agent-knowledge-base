@@ -21,8 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_admin_user
 from app.core.config import settings
 from app.db.session import get_db
+from app.mcp_runtime import call_tool as runtime_call_tool, close_session, list_tools as runtime_list_tools
 from app.models import Mcp, UserLogin
-from app.schemas.admin import McpConfigCreate, McpOut
+from app.schemas.admin import McpCallRequest, McpConfigCreate, McpOut
 
 router = APIRouter()
 
@@ -54,6 +55,19 @@ def _zip_dir(pkg_dir: Path) -> bytes:
             if f.is_file():
                 zf.write(f, f.relative_to(pkg_dir))
     return buf.getvalue()
+
+
+def _to_cfg(mcp: Mcp) -> dict:
+    """把 ORM 对象转成 mcp_runtime 需要的配置 dict（与 DB/Web 解耦，便于拆 B）。"""
+    return {
+        "id": mcp.id,
+        "mcp_type": mcp.mcp_type,
+        "command": mcp.command,
+        "args": mcp.args,
+        "env": mcp.env,
+        "url": mcp.url,
+        "package_dir": str(settings.storage_path / mcp.storage_path) if mcp.storage_path else None,
+    }
 
 
 @router.get("", response_model=list[McpOut])
@@ -176,6 +190,38 @@ async def download_mcp(
     )
 
 
+@router.get("/{mcp_id}/tools")
+async def mcp_tools(
+    mcp_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> list[dict]:
+    """列出该 MCP 的 tools（供助手平台构建 Agent 工具）。"""
+    mcp = await db.get(Mcp, mcp_id)
+    if mcp is None:
+        raise HTTPException(404, "MCP 不存在")
+    if mcp.status != "published":
+        raise HTTPException(400, "仅已发布的 MCP 可调用")
+    return await runtime_list_tools(_to_cfg(mcp))
+
+
+@router.post("/{mcp_id}/call")
+async def mcp_call(
+    mcp_id: int,
+    payload: McpCallRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> dict:
+    """调用该 MCP 的某个工具，返回文本结果。"""
+    mcp = await db.get(Mcp, mcp_id)
+    if mcp is None:
+        raise HTTPException(404, "MCP 不存在")
+    if mcp.status != "published":
+        raise HTTPException(400, "仅已发布的 MCP 可调用")
+    result = await runtime_call_tool(_to_cfg(mcp), payload.name, payload.arguments)
+    return {"result": result}
+
+
 @router.patch("/{mcp_id}/publish", response_model=McpOut)
 async def publish_mcp(
     mcp_id: int,
@@ -200,6 +246,7 @@ async def uninstall_mcp(
     if mcp is None:
         raise HTTPException(404, "MCP 不存在")
     mcp.status = "uninstalled"
+    await close_session(mcp_id)
     await db.commit()
     return McpOut.model_validate(mcp)
 
@@ -217,5 +264,6 @@ async def delete_mcp(
         import shutil
 
         shutil.rmtree(settings.storage_path / mcp.storage_path, ignore_errors=True)
+    await close_session(mcp_id)
     await db.delete(mcp)
     await db.commit()
