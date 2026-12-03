@@ -56,8 +56,8 @@
         </el-form-item>
         <el-form-item label="传输方式">
           <el-radio-group v-model="form.mcp_type">
-            <el-radio value="stdio">stdio（本地拉起命令）</el-radio>
             <el-radio value="http">http（连接远程端点）</el-radio>
+            <el-radio value="stdio">stdio（本地拉起命令）</el-radio>
           </el-radio-group>
         </el-form-item>
         <template v-if="form.mcp_type === 'stdio'">
@@ -135,7 +135,7 @@ const configVisible = ref(false)
 const uploadVisible = ref(false)
 const form = ref({
   name: '', version: '1.0.0', description: '',
-  mcp_type: 'stdio' as 'stdio' | 'http', command: '', argsText: '', envText: '', url: '',
+  mcp_type: 'http' as 'stdio' | 'http', command: '', argsText: '', envText: '', url: '',
 })
 const uploadForm = ref({ name: '', version: '1.0.0', description: '' })
 const file = ref<File | null>(null)
@@ -159,7 +159,7 @@ function parseJson(text: string, field: string): unknown | undefined {
 }
 
 function openConfig() {
-  form.value = { name: '', version: '1.0.0', description: '', mcp_type: 'stdio', command: '', argsText: '', envText: '', url: '' }
+  form.value = { name: '', version: '1.0.0', description: '', mcp_type: 'http', command: '', argsText: '', envText: '', url: '' }
   configVisible.value = true
 }
 
