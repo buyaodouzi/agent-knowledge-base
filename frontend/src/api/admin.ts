@@ -36,6 +36,12 @@ export interface CatalogItem {
   uploaded_at: string
   parameters?: Record<string, unknown> | null
   entrypoint?: string | null
+  // MCP 专属
+  mcp_type?: string
+  command?: string | null
+  args?: unknown[] | null
+  env?: Record<string, unknown> | null
+  url?: string | null
 }
 
 export interface DocumentItem {
@@ -106,6 +112,40 @@ function catalogApi(resource: string) {
 export const skillsApi = catalogApi('skills')
 export const mcpsApi = catalogApi('mcps')
 export const pluginsApi = catalogApi('plugins')
+
+// 新增 MCP（自研：注册一个可运行的 MCP 服务器配置）
+export function createMcpConfig(payload: {
+  name: string
+  version?: string
+  description?: string | null
+  mcp_type: 'stdio' | 'http'
+  command?: string
+  args?: unknown[]
+  env?: Record<string, unknown>
+  url?: string
+}) {
+  return http.post<CatalogItem>('/mcps', payload).then((r) => r.data)
+}
+
+// 上传第三方 MCP（zip 包）
+export function uploadMcp(payload: {
+  file: File
+  name: string
+  version?: string
+  description?: string | null
+}) {
+  const form = new FormData()
+  form.append('file', payload.file)
+  form.append('name', payload.name)
+  form.append('version', payload.version ?? '1.0.0')
+  if (payload.description) form.append('description', payload.description)
+  return http
+    .post<CatalogItem>('/mcps/upload', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    })
+    .then((r) => r.data)
+}
 
 // Skill 上传（multipart：含 .py 实现文件 + 参数 JSON Schema + 冒烟测试）
 export function uploadSkill(payload: {

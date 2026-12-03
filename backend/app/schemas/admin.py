@@ -79,3 +79,27 @@ class SkillInvokeResponse(BaseModel):
     ok: bool
     result: str | None = None
     error: str | None = None
+
+
+class McpOut(CatalogItemOut):
+    """MCP 专属出参：暴露传输方式与启动配置，供助手平台连接。"""
+
+    mcp_type: str = "stdio"
+    command: str | None = None
+    args: list | None = None
+    env: dict | None = None
+    url: str | None = None
+    storage_path: str | None = None
+
+
+class McpConfigCreate(BaseModel):
+    """「新增 MCP」配置入参：stdio 需 command，http 需 url。"""
+
+    name: str
+    version: str = "1.0.0"
+    description: str | None = None
+    mcp_type: str = "stdio"
+    command: str | None = None
+    args: list | None = None
+    env: dict | None = None
+    url: str | None = None
