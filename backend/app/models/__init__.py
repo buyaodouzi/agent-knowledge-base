@@ -27,6 +27,7 @@ TINYINT、MEDIUMTEXT 等）以 backend/migrations/sql/001_schema_init.sql 为准
 依赖提醒：本包依赖 app.db.base 中的 Base（声明式基类），实现 Base 之前
 import app.models 会失败，这是正常的骨架状态。
 """
+from app.models.agent import Agent
 from app.models.agent_run import AgentRun
 from app.models.agent_tool import AgentTool
 from app.models.chat_feedback import ChatFeedback
@@ -87,6 +88,7 @@ __all__ = [
     "RetrievalLog",
     "RechargeLog",
     # Agent 与模型
+    "Agent",
     "AgentRun",
     "AgentTool",
     "LlmProvider",

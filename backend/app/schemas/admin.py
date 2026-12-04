@@ -238,3 +238,32 @@ class ModelConfigOut(BaseModel):
     model: str
     api_base: str
     api_key: str
+
+
+class AgentIn(BaseModel):
+    name: str
+    description: str | None = None
+    model: str
+    system_prompt: str | None = None
+    temperature: float = 0.7
+    tool_ids: list[int] = []
+    skill_ids: list[int] = []
+    mcp_ids: list[int] = []
+    kb_ids: list[int] = []
+    is_default: bool = False
+    enabled: int = 1
+
+
+class AgentOut(BaseModel):
+    id: int
+    name: str
+    description: str | None
+    model: str
+    system_prompt: str | None
+    temperature: float
+    tool_ids: list[int]
+    skill_ids: list[int]
+    mcp_ids: list[int]
+    kb_ids: list[int]
+    is_default: bool
+    enabled: int

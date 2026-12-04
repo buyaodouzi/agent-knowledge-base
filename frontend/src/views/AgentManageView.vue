@@ -1,4 +1,4 @@
-<!-- AgentManageView.vue —— Agent 管理（静态页）：智能体配置入口，具体功能后续开发。 -->
+<!-- AgentManageView.vue —— Agent 管理：配置智能体（模型 + 系统提示词 + 工具/skill/mcp/知识库）。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -7,80 +7,265 @@
         <p class="page-desc">配置智能体：使用哪个模型、系统提示词、可用工具。</p>
       </div>
       <div class="header-actions">
-        <el-tag type="info" effect="plain">静态页面 · 功能开发中</el-tag>
-        <el-button type="primary" @click="notReady">新增 Agent</el-button>
+        <el-button type="primary" @click="openCreate">新增 Agent</el-button>
       </div>
     </div>
 
     <el-table :data="rows" class="table" empty-text="暂无 Agent">
-      <el-table-column prop="name" label="名称" min-width="140" />
-      <el-table-column prop="description" label="简介" min-width="200" />
-      <el-table-column prop="model" label="模型" width="170" />
-      <el-table-column prop="temperature" label="温度" width="80" />
-      <el-table-column prop="tools" label="工具" min-width="170" />
-      <el-table-column label="默认" width="80">
+      <el-table-column prop="name" label="名称" min-width="110" fixed="left" />
+      <el-table-column prop="description" label="简介" min-width="150" show-overflow-tooltip />
+      <el-table-column prop="model" label="模型" width="150" show-overflow-tooltip />
+      <el-table-column prop="temperature" label="温度" width="70" />
+      <el-table-column prop="system_prompt" label="系统提示词" min-width="200" show-overflow-tooltip />
+      <el-table-column label="工具（内置）" min-width="130">
         <template #default="{ row }">
-          <el-tag v-if="row.isDefault" size="small" type="warning">默认</el-tag>
+          <template v-if="row.tool_ids.length">
+            <el-tag v-for="id in row.tool_ids" :key="id" size="small" class="cell-tag">{{ toolName(id) }}</el-tag>
+          </template>
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="Skill" min-width="110">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.enabled ? 'success' : 'danger'">
-            {{ row.enabled ? '启用' : '禁用' }}
+          <template v-if="row.skill_ids.length">
+            <el-tag v-for="id in row.skill_ids" :key="id" size="small" class="cell-tag">{{ skillName(id) }}</el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="MCP" min-width="110">
+        <template #default="{ row }">
+          <template v-if="row.mcp_ids.length">
+            <el-tag v-for="id in row.mcp_ids" :key="id" size="small" class="cell-tag">{{ mcpName(id) }}</el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="知识库" min-width="130">
+        <template #default="{ row }">
+          <template v-if="row.kb_ids.length">
+            <el-tag v-for="id in row.kb_ids" :key="id" size="small" class="cell-tag">{{ kbName(id) }}</el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="80">
+        <template #default="{ row }">
+          <el-tag size="small" :type="row.enabled === 1 ? 'success' : 'danger'">
+            {{ row.enabled === 1 ? '启用' : '禁用' }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="150">
-        <template #default>
-          <el-button link type="primary" @click="notReady">编辑</el-button>
-          <el-button link type="danger" @click="notReady">删除</el-button>
+      <el-table-column label="操作" width="150" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+          <el-button link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 新增/编辑弹窗 -->
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 Agent' : '新增 Agent'" width="640px">
+      <el-form label-width="100px">
+        <el-form-item label="名称" required>
+          <el-input v-model="form.name" placeholder="Agent 名称" />
+        </el-form-item>
+        <el-form-item label="简介">
+          <el-input v-model="form.description" placeholder="一句话描述这个 Agent" />
+        </el-form-item>
+        <el-form-item label="模型" required>
+          <el-select v-model="form.model" placeholder="选择模型" style="width: 100%">
+            <el-option v-for="m in models" :key="m.model" :label="`${m.provider} / ${m.model}`" :value="m.model" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="系统提示词">
+          <el-input v-model="form.system_prompt" type="textarea" :rows="3" placeholder="人设 / 角色 / 约束" />
+        </el-form-item>
+        <el-form-item label="温度">
+          <el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="1" style="width: 160px" />
+        </el-form-item>
+        <el-form-item label="内置工具">
+          <el-select v-model="form.tool_ids" multiple placeholder="选择内置工具" style="width: 100%">
+            <el-option v-for="t in tools" :key="t.id" :label="t.name" :value="t.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="Skill">
+          <el-select v-model="form.skill_ids" multiple placeholder="选择已发布 Skill" style="width: 100%">
+            <el-option v-for="s in publishedSkills" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="MCP">
+          <el-select v-model="form.mcp_ids" multiple placeholder="选择已发布 MCP" style="width: 100%">
+            <el-option v-for="m in publishedMcps" :key="m.id" :label="m.name" :value="m.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="知识库">
+          <el-select v-model="form.kb_ids" multiple placeholder="选择知识库" style="width: 100%">
+            <el-option v-for="k in kbs" :key="k.id" :label="k.name" :value="k.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="form.enabled" :active-value="1" :inactive-value="0" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="save">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import {
+  createAgent,
+  deleteAgent,
+  listAgents,
+  listKnowledgeBases,
+  listLlmProviders,
+  listTools,
+  mcpsApi,
+  skillsApi,
+  updateAgent,
+  type Agent,
+  type AgentTool,
+  type CatalogItem,
+  type KnowledgeBaseItem,
+  type LlmProvider,
+} from '@/api/admin'
 
-interface AgentRow {
-  id: number
-  name: string
-  description: string
-  model: string
-  temperature: number
-  tools: string
-  isDefault: boolean
-  enabled: boolean
+const rows = ref<Agent[]>([])
+const models = ref<LlmProvider[]>([])
+const tools = ref<AgentTool[]>([])
+const skills = ref<CatalogItem[]>([])
+const mcps = ref<CatalogItem[]>([])
+const kbs = ref<KnowledgeBaseItem[]>([])
+
+const publishedSkills = computed(() => skills.value.filter((s) => s.status === 'published'))
+const publishedMcps = computed(() => mcps.value.filter((m) => m.status === 'published'))
+
+const toolName = (id: number) => tools.value.find((t) => t.id === id)?.name ?? `#${id}`
+const skillName = (id: number) => skills.value.find((s) => s.id === id)?.name ?? `#${id}`
+const mcpName = (id: number) => mcps.value.find((m) => m.id === id)?.name ?? `#${id}`
+const kbName = (id: number) => kbs.value.find((k) => k.id === id)?.name ?? `#${id}`
+
+async function load() {
+  try {
+    const [a, m, t, s, mc, k] = await Promise.all([
+      listAgents(),
+      listLlmProviders(),
+      listTools(),
+      skillsApi.list(),
+      mcpsApi.list(),
+      listKnowledgeBases(),
+    ])
+    rows.value = a
+    models.value = m
+    tools.value = t
+    skills.value = s
+    mcps.value = mc
+    kbs.value = k
+  } catch {
+    ElMessage.error('加载失败')
+  }
+}
+onMounted(load)
+
+// ---------- 弹窗 ----------
+const dialogVisible = ref(false)
+const editingId = ref<number | null>(null)
+const form = reactive({
+  name: '',
+  description: '',
+  model: '',
+  system_prompt: '',
+  temperature: 0.7,
+  tool_ids: [] as number[],
+  skill_ids: [] as number[],
+  mcp_ids: [] as number[],
+  kb_ids: [] as number[],
+  is_default: false,
+  enabled: 1,
+})
+
+function resetForm() {
+  form.name = ''
+  form.description = ''
+  form.model = models.value[0]?.model ?? ''
+  form.system_prompt = ''
+  form.temperature = 0.7
+  form.tool_ids = []
+  form.skill_ids = []
+  form.mcp_ids = []
+  form.kb_ids = []
+  form.is_default = false
+  form.enabled = 1
 }
 
-// 静态演示数据：接入后端后替换为 /api/v1/agents 的返回
-const rows: AgentRow[] = [
-  {
-    id: 1,
-    name: '通用助手',
-    description: '默认问答智能体',
-    model: 'deepseek-chat',
-    temperature: 0.7,
-    tools: 'calculator、kb_search',
-    isDefault: true,
-    enabled: true,
-  },
-  {
-    id: 2,
-    name: '知识库问答',
-    description: '只基于知识库检索作答',
-    model: 'deepseek-chat',
-    temperature: 0.3,
-    tools: 'kb_search',
-    isDefault: false,
-    enabled: true,
-  },
-]
+function openCreate() {
+  editingId.value = null
+  resetForm()
+  dialogVisible.value = true
+}
 
-function notReady() {
-  ElMessage.info('功能开发中，敬请期待')
+function openEdit(row: Agent) {
+  editingId.value = row.id
+  form.name = row.name
+  form.description = row.description ?? ''
+  form.model = row.model
+  form.system_prompt = row.system_prompt ?? ''
+  form.temperature = row.temperature
+  form.tool_ids = [...row.tool_ids]
+  form.skill_ids = [...row.skill_ids]
+  form.mcp_ids = [...row.mcp_ids]
+  form.kb_ids = [...row.kb_ids]
+  form.is_default = row.is_default
+  form.enabled = row.enabled
+  dialogVisible.value = true
+}
+
+async function save() {
+  if (!form.name.trim() || !form.model) {
+    ElMessage.warning('请填写名称和模型')
+    return
+  }
+  try {
+    const payload = {
+      name: form.name.trim(),
+      description: form.description.trim() || null,
+      model: form.model,
+      system_prompt: form.system_prompt.trim() || null,
+      temperature: form.temperature,
+      tool_ids: form.tool_ids,
+      skill_ids: form.skill_ids,
+      mcp_ids: form.mcp_ids,
+      kb_ids: form.kb_ids,
+      is_default: form.is_default,
+      enabled: form.enabled,
+    }
+    if (editingId.value) {
+      await updateAgent(editingId.value, payload)
+    } else {
+      await createAgent(payload)
+    }
+    ElMessage.success('已保存')
+    dialogVisible.value = false
+    await load()
+  } catch {
+    ElMessage.error('保存失败')
+  }
+}
+
+async function onDelete(row: Agent) {
+  try {
+    await deleteAgent(row.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch {
+    ElMessage.error('删除失败')
+  }
 }
 </script>
 
@@ -108,5 +293,8 @@ function notReady() {
 .table {
   background: #fff;
   border-radius: 8px;
+}
+.cell-tag {
+  margin-right: 4px;
 }
 </style>

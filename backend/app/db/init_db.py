@@ -119,24 +119,38 @@ async def seed_defaults(verbose: bool = True) -> None:
                 db.add(Permission(code=f"perm_{i}", name=name, module="admin", action="manage", is_active=1))
             await db.flush()
 
-        # Agent 工具注册表种子
-        if (await db.execute(select(AgentTool))).first() is None:
-            db.add(
-                AgentTool(
-                    code="calculator",
-                    name="calculator",
-                    description="计算一个数学表达式，支持 + - * / // % ** 和括号。",
-                    enabled=1,
-                )
-            )
-            db.add(
-                AgentTool(
-                    code="kb_search",
-                    name="kb_search",
-                    description="在知识库文档中检索与查询相关的内容，返回相关文档片段及出处。",
-                    enabled=1,
-                )
-            )
+        # Agent 内置工具种子（幂等：按 code upsert，补全新字段）
+        builtin_tools = [
+            dict(
+                code="calculator",
+                name="calculator",
+                description="计算一个数学表达式，支持 + - * / // % ** 和括号。",
+                params_schema={"properties": {"expression": {"type": "string", "description": "数学表达式"}}},
+                tool_type="expression",
+                expression_template="{{expression}}",
+                enabled=1,
+            ),
+            dict(
+                code="kb_search",
+                name="kb_search",
+                description="在知识库文档中检索与查询相关的内容，返回相关文档片段及出处。",
+                params_schema={"properties": {"query": {"type": "string", "description": "检索查询文本"}}},
+                tool_type="http",
+                method="POST",
+                url="/api/v1/retrieve",
+                body_template='{"query": "{{query}}", "top_k": 5}',
+                enabled=1,
+            ),
+        ]
+        for spec in builtin_tools:
+            existing = (
+                await db.execute(select(AgentTool).where(AgentTool.code == spec["code"]))
+            ).scalar_one_or_none()
+            if existing is None:
+                db.add(AgentTool(**spec))
+            else:
+                for k, v in spec.items():
+                    setattr(existing, k, v)
 
         # 角色种子
         if (await db.execute(select(Role))).first() is None:

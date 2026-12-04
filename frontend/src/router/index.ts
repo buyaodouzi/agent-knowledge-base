@@ -52,6 +52,12 @@ const routes = [
     meta: { title: '模型管理' },
   },
   {
+    path: '/tools',
+    name: 'tools',
+    component: () => import('@/views/ToolManageView.vue'),
+    meta: { title: '工具管理' },
+  },
+  {
     path: '/agents',
     name: 'agents',
     component: () => import('@/views/AgentManageView.vue'),

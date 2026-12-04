@@ -345,3 +345,87 @@ export function queryUsage(userId: number, start?: string, end?: string) {
   if (end) params.end = end
   return http.get<UsageItem[]>('/llm/quota/usage', { params }).then((r) => r.data)
 }
+
+// ---------- 内置工具 ----------
+export interface AgentTool {
+  id: number
+  code: string
+  name: string
+  description: string | null
+  params_schema: Record<string, unknown> | null
+  tool_type: string
+  method: string | null
+  url: string | null
+  headers: Record<string, unknown> | null
+  body_template: string | null
+  expression_template: string | null
+  enabled: number
+  require_permission: string | null
+}
+export interface ToolPayload {
+  code: string
+  name: string
+  description?: string | null
+  params_schema?: Record<string, unknown> | null
+  tool_type: string
+  method?: string | null
+  url?: string | null
+  headers?: Record<string, unknown> | null
+  body_template?: string | null
+  expression_template?: string | null
+  enabled: number
+  require_permission?: string | null
+}
+export function listTools() {
+  return http.get<AgentTool[]>('/tools').then((r) => r.data)
+}
+export function createTool(payload: ToolPayload) {
+  return http.post<AgentTool>('/tools', payload).then((r) => r.data)
+}
+export function updateTool(id: number, payload: ToolPayload) {
+  return http.patch<AgentTool>(`/tools/${id}`, payload).then((r) => r.data)
+}
+export function deleteTool(id: number) {
+  return http.delete<{ ok: boolean }>(`/tools/${id}`).then((r) => r.data)
+}
+
+// ---------- Agent 配置 ----------
+export interface Agent {
+  id: number
+  name: string
+  description: string | null
+  model: string
+  system_prompt: string | null
+  temperature: number
+  tool_ids: number[]
+  skill_ids: number[]
+  mcp_ids: number[]
+  kb_ids: number[]
+  is_default: boolean
+  enabled: number
+}
+export interface AgentPayload {
+  name: string
+  description?: string | null
+  model: string
+  system_prompt?: string | null
+  temperature: number
+  tool_ids: number[]
+  skill_ids: number[]
+  mcp_ids: number[]
+  kb_ids: number[]
+  is_default: boolean
+  enabled: number
+}
+export function listAgents() {
+  return http.get<Agent[]>('/agents').then((r) => r.data)
+}
+export function createAgent(payload: AgentPayload) {
+  return http.post<Agent>('/agents', payload).then((r) => r.data)
+}
+export function updateAgent(id: number, payload: AgentPayload) {
+  return http.patch<Agent>(`/agents/${id}`, payload).then((r) => r.data)
+}
+export function deleteAgent(id: number) {
+  return http.delete<{ ok: boolean }>(`/agents/${id}`).then((r) => r.data)
+}

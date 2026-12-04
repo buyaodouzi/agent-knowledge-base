@@ -6,7 +6,7 @@ require_permission 与 permission.code 对应，实现"低权限用户不能触�
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, JSON, String, UniqueConstraint, text
+from sqlalchemy import DateTime, JSON, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.mysql import BIGINT, TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,6 +38,24 @@ class AgentTool(Base):
     )
     require_permission: Mapped[str | None] = mapped_column(
         String(64), comment="调用该工具所需的权限点编码，对应 permission.code；为空表示无需权限"
+    )
+    tool_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'http'"), comment="工具类型：http / expression"
+    )
+    method: Mapped[str | None] = mapped_column(
+        String(8), comment="HTTP 方法 GET/POST（tool_type=http）"
+    )
+    url: Mapped[str | None] = mapped_column(
+        String(512), comment="HTTP 地址，可用 {{参数}} 占位；以 / 开头视为相对管理后台自身（tool_type=http）"
+    )
+    headers: Mapped[dict | None] = mapped_column(
+        JSON, comment="HTTP 请求头，值可用 {{参数}} 占位（tool_type=http）"
+    )
+    body_template: Mapped[str | None] = mapped_column(
+        Text, comment="请求体模板（JSON 或文本），可用 {{参数}} 占位（tool_type=http）"
+    )
+    expression_template: Mapped[str | None] = mapped_column(
+        String(512), comment="表达式模板，可用 {{参数}} 占位（tool_type=expression）"
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), comment="创建时间"
