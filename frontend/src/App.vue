@@ -5,16 +5,40 @@
     <aside class="sidebar">
       <div class="logo">管理后台</div>
       <nav class="menu">
-        <div
-          v-for="item in menuItems"
-          :key="item.path"
-          class="menu-item"
-          :class="{ active: isActive(item.path) }"
-          @click="navigate(item.path)"
-        >
-          <el-icon class="menu-icon"><component :is="item.icon" /></el-icon>
-          <span class="menu-text">{{ item.label }}</span>
-        </div>
+        <template v-for="item in menuItems" :key="item.label">
+          <!-- 有子菜单的父级 -->
+          <template v-if="item.children">
+            <div class="menu-item" @click="toggleGroup(item.label)">
+              <el-icon class="menu-icon"><component :is="item.icon" /></el-icon>
+              <span class="menu-text">{{ item.label }}</span>
+              <el-icon class="menu-arrow" :class="{ open: openGroups.includes(item.label) }">
+                <ArrowDown />
+              </el-icon>
+            </div>
+            <div v-show="openGroups.includes(item.label)" class="sub-menu">
+              <div
+                v-for="child in item.children"
+                :key="child.path"
+                class="menu-item sub-item"
+                :class="{ active: isActive(child.path) }"
+                @click="navigate(child.path)"
+              >
+                <el-icon class="sub-icon"><component :is="child.icon" /></el-icon>
+                <span class="menu-text">{{ child.label }}</span>
+              </div>
+            </div>
+          </template>
+          <!-- 叶子菜单 -->
+          <div
+            v-else
+            class="menu-item"
+            :class="{ active: isActive(item.path!) }"
+            @click="navigate(item.path!)"
+          >
+            <el-icon class="menu-icon"><component :is="item.icon" /></el-icon>
+            <span class="menu-text">{{ item.label }}</span>
+          </div>
+        </template>
       </nav>
       <div class="sidebar-footer">
         <span class="user-name">{{ auth.username }}</span>
@@ -32,18 +56,23 @@
 </template>
 
 <script setup lang="ts">
-import { type Component } from 'vue'
+import { ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
+  ArrowDown,
   Avatar,
-  Collection,
   Coin,
   Connection,
   Cpu,
+  DataAnalysis,
+  Document,
   Folder,
+  FolderOpened,
   Lock,
   MagicStick,
+  Reading,
+  Share,
   Tools,
   User,
 } from '@element-plus/icons-vue'
@@ -52,10 +81,16 @@ import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 
-interface MenuItem {
+interface SubMenuItem {
   label: string
   path: string
   icon: Component
+}
+interface MenuItem {
+  label: string
+  icon: Component
+  path?: string
+  children?: SubMenuItem[]
 }
 
 const menuItems: MenuItem[] = [
@@ -63,8 +98,17 @@ const menuItems: MenuItem[] = [
   { label: '权限管理', path: '/permissions', icon: Lock },
   { label: 'Skill 管理', path: '/skills', icon: MagicStick },
   { label: 'MCP 管理', path: '/mcps', icon: Connection },
-  { label: 'RAG 文档管理', path: '/documents', icon: Collection },
-  { label: '知识库管理', path: '/knowledge-bases', icon: Folder },
+  {
+    label: '知识库管理',
+    icon: Folder,
+    children: [
+      { label: '知识库平台', path: '/knowledge-bases', icon: FolderOpened },
+      { label: '资料中心', path: '/documents', icon: Document },
+      { label: 'Wiki知识库', path: '/wiki', icon: Reading },
+      { label: '知识图谱', path: '/knowledge-graph', icon: Share },
+      { label: '评估与优化', path: '/evaluation', icon: DataAnalysis },
+    ],
+  },
   { label: '模型管理', path: '/llm', icon: Cpu },
   { label: '工具管理', path: '/tools', icon: Tools },
   { label: 'Agent 管理', path: '/agents', icon: Avatar },
@@ -74,6 +118,8 @@ const menuItems: MenuItem[] = [
 const route = useRoute()
 const router = useRouter()
 
+const openGroups = ref<string[]>(['知识库管理'])
+
 function isActive(path: string) {
   return route.path === path || route.path.startsWith(path + '/')
 }
@@ -81,6 +127,26 @@ function isActive(path: string) {
 function navigate(path: string) {
   if (route.path !== path) router.push(path)
 }
+
+function toggleGroup(label: string) {
+  const i = openGroups.value.indexOf(label)
+  if (i >= 0) openGroups.value.splice(i, 1)
+  else openGroups.value.push(label)
+}
+
+// 路由变化时，自动展开当前子菜单所属的父级
+watch(
+  () => route.path,
+  () => {
+    for (const item of menuItems) {
+      if (item.children?.some((c) => isActive(c.path))) {
+        if (!openGroups.value.includes(item.label)) {
+          openGroups.value.push(item.label)
+        }
+      }
+    }
+  },
+)
 
 function onLogout() {
   auth.clearAuth()
@@ -119,7 +185,6 @@ function onLogout() {
   flex: 1;
   overflow-y: auto;
   padding: 8px 0;
-  /* 深色侧栏不显示滚动条 */
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -151,6 +216,30 @@ function onLogout() {
 .menu-text {
   font-size: 14px;
 }
+.menu-arrow {
+  margin-left: auto;
+  font-size: 12px;
+  flex-shrink: 0;
+  transition: transform 0.2s;
+}
+.menu-arrow.open {
+  transform: rotate(180deg);
+}
+.sub-menu {
+  background: rgba(0, 0, 0, 0.18);
+}
+.sub-item {
+  height: 38px;
+  padding-left: 36px;
+}
+.sub-item .menu-text {
+  font-size: 13px;
+}
+.sub-icon {
+  font-size: 15px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
 
 .sidebar-footer {
   flex-shrink: 0;
@@ -179,7 +268,6 @@ function onLogout() {
   padding: 20px;
   background: #f5f7fa;
   box-sizing: border-box;
-  /* 隐藏纵向滚动条，但保留滚动能力（滚轮 / 触控板仍可滚动） */
   scrollbar-width: none;
   -ms-overflow-style: none;
 }

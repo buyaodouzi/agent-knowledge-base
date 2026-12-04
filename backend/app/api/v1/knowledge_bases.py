@@ -1,6 +1,8 @@
 """app/api/v1/knowledge_bases.py —— 知识库管理接口：列表、新增、更新、删除。"""
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
@@ -8,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user
 from app.db.session import get_db
-from app.models import Document, KnowledgeBase, UserLogin
+from app.models import Chunk, Document, KnowledgeBase, UserLogin
 
 router = APIRouter()
 
@@ -37,6 +39,93 @@ async def _doc_counts(db: AsyncSession) -> dict[int, int]:
         await db.execute(select(Document.kb_id, func.count()).group_by(Document.kb_id))
     ).all()
     return {kb_id: count for kb_id, count in rows}
+
+
+class DocumentBrief(BaseModel):
+    id: int
+    name: str
+    ext: str | None
+    status: str
+    summary: str | None
+    department: str | None
+    permission_level: str
+    created_at: datetime
+
+
+class DepartmentCount(BaseModel):
+    department: str
+    count: int
+
+
+class KnowledgeOverview(BaseModel):
+    kb_count: int
+    doc_count: int
+    chunk_count: int
+    ready_count: int
+    processing_count: int
+    failed_count: int
+    departments: list[DepartmentCount]
+    recent_documents: list[DocumentBrief]
+
+
+@router.get("/overview", response_model=KnowledgeOverview)
+async def overview(
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> KnowledgeOverview:
+    """知识库平台统计看板：库/文档/切片数量 + 状态分布 + 部门分布 + 最近文档。"""
+    kb_count = (
+        await db.execute(
+            select(func.count()).select_from(KnowledgeBase).where(KnowledgeBase.deleted_at.is_(None))
+        )
+    ).scalar() or 0
+    doc_count = (await db.execute(select(func.count()).select_from(Document))).scalar() or 0
+    chunk_count = (await db.execute(select(func.count()).select_from(Chunk))).scalar() or 0
+
+    status_rows = (
+        await db.execute(select(Document.status, func.count()).group_by(Document.status))
+    ).all()
+    status_map = {s: c for s, c in status_rows}
+    ready_count = status_map.get("ready", 0)
+    failed_count = status_map.get("failed", 0)
+    processing_count = doc_count - ready_count - failed_count
+
+    dept_rows = (
+        await db.execute(
+            select(Document.department, func.count())
+            .where(Document.department.isnot(None))
+            .group_by(Document.department)
+        )
+    ).all()
+    departments = [DepartmentCount(department=d, count=c) for d, c in dept_rows]
+
+    recent = (
+        await db.execute(select(Document).order_by(Document.id.desc()).limit(6))
+    ).scalars().all()
+    recent_documents = [
+        DocumentBrief(
+            id=d.id,
+            name=d.name,
+            ext=d.ext,
+            status=d.status,
+            summary=d.summary,
+            department=d.department,
+            permission_level=d.permission_level,
+            created_at=d.created_at,
+        )
+        for d in recent
+    ]
+
+    return KnowledgeOverview(
+        kb_count=kb_count,
+        doc_count=doc_count,
+        chunk_count=chunk_count,
+        ready_count=ready_count,
+        processing_count=processing_count,
+        failed_count=failed_count,
+        departments=departments,
+        recent_documents=recent_documents,
+    )
 
 
 @router.get("", response_model=list[KnowledgeBaseOut])

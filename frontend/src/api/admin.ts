@@ -48,14 +48,19 @@ export interface CatalogItem {
 
 export interface DocumentItem {
   id: number
+  kb_id: number
   name: string
   ext: string | null
   size: number | null
   status: string
   chunk_count: number
+  summary: string | null
+  department: string | null
+  permission_level: string
   owner_id: number
   uploader_name: string | null
   created_at: string
+  updated_at: string
 }
 
 // ---------- 用户 ----------
@@ -174,10 +179,9 @@ export function uploadSkill(payload: {
 export function listDocuments() {
   return http.get<DocumentItem[]>('/documents').then((r) => r.data)
 }
-export function uploadDocument(file: File, description?: string, kbId?: number) {
+export function uploadDocument(file: File, kbId?: number) {
   const form = new FormData()
   form.append('file', file)
-  if (description) form.append('description', description)
   if (kbId) form.append('kb_id', String(kbId))
   return http
     .post<DocumentItem>('/documents', form, {
@@ -186,8 +190,35 @@ export function uploadDocument(file: File, description?: string, kbId?: number) 
     })
     .then((r) => r.data)
 }
+export function getDocumentDetail(id: number) {
+  return http.get<DocumentItem>(`/documents/${id}`).then((r) => r.data)
+}
 export function deleteDocument(id: number) {
   return http.delete(`/documents/${id}`).then((r) => r.data)
+}
+
+export interface ProcessStage {
+  key: string
+  label: string
+  status: string
+}
+export interface DocumentProcessing {
+  document_id: number
+  status: string
+  current_stage: string
+  progress: number
+  error_msg: string | null
+  doc_status: string
+  stages: ProcessStage[]
+}
+export function getDocumentProcessing(id: number) {
+  return http.get<DocumentProcessing>(`/documents/${id}/processing`).then((r) => r.data)
+}
+export function submitDocumentMetadata(
+  id: number,
+  payload: { summary: string; department: string; permission_level: string },
+) {
+  return http.post<DocumentItem>(`/documents/${id}/metadata`, payload).then((r) => r.data)
 }
 
 // ---------- 知识库 ----------
@@ -208,6 +239,20 @@ export function createKnowledgeBase(name: string, description?: string) {
 }
 export function deleteKnowledgeBase(id: number) {
   return http.delete(`/knowledge-bases/${id}`).then((r) => r.data)
+}
+
+export interface KnowledgeOverview {
+  kb_count: number
+  doc_count: number
+  chunk_count: number
+  ready_count: number
+  processing_count: number
+  failed_count: number
+  departments: { department: string; count: number }[]
+  recent_documents: DocumentItem[]
+}
+export function getKnowledgeBaseOverview() {
+  return http.get<KnowledgeOverview>('/knowledge-bases/overview').then((r) => r.data)
 }
 
 // ---------- 模型接入（LLM 管理）----------
@@ -428,4 +473,86 @@ export function updateAgent(id: number, payload: AgentPayload) {
 }
 export function deleteAgent(id: number) {
   return http.delete<{ ok: boolean }>(`/agents/${id}`).then((r) => r.data)
+}
+
+// ---------- Wiki 知识库 ----------
+export interface WikiPage {
+  id: number
+  title: string
+  summary: string | null
+  page_type: string
+  department: string | null
+  source_count: number
+  key_points: string[] | null
+  created_at: string
+  updated_at: string
+}
+export interface WikiPageDetail extends WikiPage {
+  content: string | null
+  source_document_id: number | null
+}
+export function listWiki(params?: { search?: string; page_type?: string; department?: string }) {
+  return http.get<WikiPage[]>('/wiki', { params }).then((r) => r.data)
+}
+export function getWikiDetail(id: number) {
+  return http.get<WikiPageDetail>(`/wiki/${id}`).then((r) => r.data)
+}
+
+// ---------- 知识图谱 ----------
+export interface GraphNodeItem {
+  node_key: string
+  label: string
+  node_type: string
+  cluster: string | null
+  document_id: number | null
+}
+export interface GraphEdgeItem {
+  source_key: string
+  target_key: string
+  relation: string | null
+}
+export interface GraphData {
+  overview: {
+    node_count: number
+    edge_count: number
+    topic_node_count: number
+    knowledge_page_node_count: number
+    source_node_count: number
+  }
+  nodes: GraphNodeItem[]
+  edges: GraphEdgeItem[]
+}
+export function getKnowledgeGraph() {
+  return http.get<GraphData>('/knowledge-graph').then((r) => r.data)
+}
+
+// ---------- 评估与优化 ----------
+export interface EvalMetric {
+  code: string
+  name: string
+  desc: string
+  value: number
+  tag: string
+  tone: string
+}
+export interface EvalCaseItem {
+  question_code: string
+  question: string
+  passed: number
+  hit_page: string | null
+  expected_page: string | null
+}
+export interface EvalLatest {
+  score: number
+  case_total: number
+  case_pass: number
+  full_score_metrics: number
+  pending_diagnosis: number
+  latency_ms: number
+  generated_at: string
+  metrics: EvalMetric[]
+  cases: EvalCaseItem[]
+}
+export function getEvaluationLatest() {
+  return http.get<EvalLatest>('/evaluation/latest').then((r) => r.data)
 }

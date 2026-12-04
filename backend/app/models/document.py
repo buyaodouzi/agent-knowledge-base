@@ -67,6 +67,18 @@ class Document(Base):
     visibility: Mapped[int] = mapped_column(
         TINYINT, nullable=False, server_default=text("0"), comment="文档级可见性：0跟随知识库 1仅自己可见"
     )
+    summary: Mapped[str | None] = mapped_column(
+        String(512), comment="简介：自动生成或人工确认的摘要"
+    )
+    department: Mapped[str | None] = mapped_column(
+        String(64), comment="所属部门：产品部/研发部/客服部/安全部/运维部/人力资源部"
+    )
+    permission_level: Mapped[str] = mapped_column(
+        String(8),
+        nullable=False,
+        server_default=text("'L1'"),
+        comment="权限等级：L0所有人可看 L1正式员工 L2部门经理或负责人 L3业务主管 L4总经理 L5董事长",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), comment="创建时间（上传时间）"
     )

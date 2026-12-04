@@ -37,13 +37,31 @@ const routes = [
     path: '/documents',
     name: 'documents',
     component: () => import('@/views/RagDocView.vue'),
-    meta: { title: 'RAG 文档管理' },
+    meta: { title: '资料中心' },
   },
   {
     path: '/knowledge-bases',
     name: 'knowledge-bases',
     component: () => import('@/views/KnowledgeBaseView.vue'),
-    meta: { title: '知识库管理' },
+    meta: { title: '知识库平台' },
+  },
+  {
+    path: '/wiki',
+    name: 'wiki',
+    component: () => import('@/views/WikiView.vue'),
+    meta: { title: 'Wiki知识库' },
+  },
+  {
+    path: '/knowledge-graph',
+    name: 'knowledge-graph',
+    component: () => import('@/views/KnowledgeGraphView.vue'),
+    meta: { title: '知识图谱' },
+  },
+  {
+    path: '/evaluation',
+    name: 'evaluation',
+    component: () => import('@/views/EvaluationView.vue'),
+    meta: { title: '评估与优化' },
   },
   {
     path: '/llm',

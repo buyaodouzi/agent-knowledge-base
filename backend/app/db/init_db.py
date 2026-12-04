@@ -100,6 +100,9 @@ async def seed_defaults(verbose: bool = True) -> None:
     """写入默认权限/角色/用户种子数据（幂等：仅在表为空时写入）。"""
     from app.models import (
         AgentTool,
+        EvalCase,
+        EvalQuestion,
+        EvalReport,
         Permission,
         Role,
         RolePermission,
@@ -210,6 +213,70 @@ async def seed_defaults(verbose: bool = True) -> None:
                     password_algo="bcrypt",
                 )
             )
+
+        # 评估题库 + 报告种子（幂等：仅在无报告时写入）
+        if (await db.execute(select(EvalReport))).first() is None:
+            questions = [
+                ("C01", "接口鉴权由哪一层统一完成？", "接口安全与鉴权", "研发"),
+                ("C02", "权限授予遵循什么原则？", "权限与合规管理", "安全"),
+                ("C03", "变更评审需要哪些角色参与？", "变更评审流程", "运维"),
+                ("C04", "发布前需要满足什么条件？", "发布流程", "研发"),
+                ("C05", "监控告警如何与值班联动？", "监控告警体系", "运维"),
+                ("C06", "备份恢复的 RTO 是多少？", "备份恢复", "运维"),
+                ("C07", "网关的鉴权在哪一层完成？", "接口安全与鉴权", "研发"),
+                ("C08", "灰度发布按什么策略推进？", "发布流程", "研发"),
+                ("C09", "容量规划需要考虑哪些指标？", "容量规划", "运维"),
+                ("C10", "向量化失败怎么处理？", "可观测性设计", "运维"),
+                ("C11", "故障复盘需要记录哪些要素？", "故障复盘", "运维"),
+                ("C12", "权限最小化的原则是什么？", "权限与合规管理", "安全"),
+                ("C13", "应急预案演练多久一次？", "应急预案", "运维"),
+                ("C14", "培训体系包含哪些内容？", "培训体系", "人力"),
+                ("C15", "订单接口升级要注意什么？", "接口安全与鉴权", "研发"),
+                ("C16", "员工入职流程的第一步是什么？", "员工入职流程", "人力"),
+            ]
+            fail_hit = {
+                "C03": "变更管理流程",
+                "C06": "备份恢复",
+                "C07": "接口文档",
+                "C10": "部署流程",
+                "C12": "合规管理",
+                "C15": "产品路线图",
+            }
+            metric_codes = [
+                "answer_completed", "retrieval_hit", "evidence_coverage", "citation_valid",
+                "answer_faithful", "no_answer_honest", "input_robust",
+            ]
+            for code, question, expected_page, topic in questions:
+                db.add(
+                    EvalQuestion(
+                        code=code,
+                        question=question,
+                        expected_page=expected_page,
+                        expected_topic=topic,
+                        metric_codes=metric_codes,
+                    )
+                )
+            await db.flush()
+            report = EvalReport(
+                score=93.4, answer_completed=100.0, retrieval_hit=62.0, evidence_coverage=92.0,
+                citation_valid=100.0, answer_faithful=100.0, no_answer_honest=100.0, input_robust=100.0,
+                case_total=16, case_pass=10, full_score_metrics=5, pending_diagnosis=6, latency_ms=30,
+            )
+            db.add(report)
+            await db.flush()
+            for code, question, expected_page, _topic in questions:
+                passed = 0 if code in fail_hit else 1
+                hit_page = fail_hit.get(code, expected_page)
+                db.add(
+                    EvalCase(
+                        report_id=report.id,
+                        question_code=code,
+                        question=question,
+                        passed=passed,
+                        hit_page=hit_page,
+                        expected_page=expected_page,
+                    )
+                )
 
         await db.commit()
 

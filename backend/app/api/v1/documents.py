@@ -1,6 +1,17 @@
-"""app/api/v1/documents.py —— RAG 文档管理：上传（解析→切分→向量化→入库）、列表、删除（异步）。"""
+"""app/api/v1/documents.py —— 文档管理：异步分阶段流水线。
+
+上传 → 文件接收 → 内容解析（清洗）→ 数据处理（人工确认元数据）→ 文本分段 → 知识入库 → 处理完成。
+
+- 上传接口只负责落盘 + 建文档 + 建任务，随后用 asyncio.create_task 异步跑「解析」阶段；
+- 解析完成后任务进入 waiting_input 状态，前端轮询 /processing 看到「数据处理」阶段，提交元数据；
+- 提交元数据后再异步跑「分段 + 入库」，最终文档状态 ready。
+
+注意：后台任务为进程内协程（单实例语义），服务重启会中断未完成任务，属可接受的轻量方案；
+生产级可替换为独立 worker 队列，接口与数据结构不变。
+"""
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -9,16 +20,60 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user
 from app.core.config import settings
-from app.db.session import get_db
-from app.models import Chunk, Document, KnowledgeBase, UserLogin
+from app.db.session import async_session_factory, get_db
+from app.models import Chunk, Document, DocumentProcessJob, KnowledgeBase, UserLogin
 from app.rag.embedding import get_embedding
-from app.rag.pipeline import extract_chunks
+from app.rag.loader import get_loader
+from app.rag.splitter import split_text
 from app.rag.vectorstore import get_vector_store
-from app.schemas.document import DocumentOut
+from app.services.knowledge_build import compile_wiki_page, extract_graph
+from app.schemas.document import (
+    DocumentMetadataSubmit,
+    DocumentOut,
+    DocumentProcessingOut,
+    ProcessStageOut,
+)
 
 router = APIRouter()
 
 ALLOWED_EXTS = {"pdf", "docx", "md", "txt"}
+
+# 流水线阶段（固定顺序）与展示文案 / 里程碑进度
+STAGE_ORDER = ["upload", "parse", "data", "segment", "index", "complete"]
+STAGE_LABELS = {
+    "upload": "文件接收",
+    "parse": "内容解析（清洗）",
+    "data": "数据处理",
+    "segment": "文本分段",
+    "index": "知识入库",
+    "complete": "处理完成",
+}
+STAGE_PROGRESS = {
+    "upload": 10,
+    "parse": 35,
+    "data": 45,
+    "segment": 62,
+    "index": 90,
+    "complete": 100,
+}
+PERMISSION_LEVELS = {f"L{i}" for i in range(6)}
+
+
+def _normalize(text: str) -> str:
+    """文本清洗：去 BOM/空字节、统一换行、压缩空白。"""
+    return (
+        text.replace("\uFEFF", "")
+        .replace("\u0000", "")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .strip()
+    )
+
+
+def _set_stage(job: DocumentProcessJob, stage: str, status: str, progress: int) -> None:
+    job.current_stage = stage
+    job.status = status
+    job.progress = progress
 
 
 async def _get_or_create_default_kb(db: AsyncSession) -> int:
@@ -36,31 +91,158 @@ async def _get_or_create_default_kb(db: AsyncSession) -> int:
     return kb.id
 
 
+async def _get_job(db: AsyncSession, document_id: int) -> DocumentProcessJob | None:
+    return (
+        await db.execute(
+            select(DocumentProcessJob).where(DocumentProcessJob.document_id == document_id)
+        )
+    ).scalar_one_or_none()
+
+
 async def _to_out(db: AsyncSession, doc: Document) -> DocumentOut:
     uploader = await db.get(UserLogin, doc.owner_id) if doc.owner_id else None
     return DocumentOut(
         id=doc.id,
+        kb_id=doc.kb_id,
         name=doc.name,
         ext=doc.ext,
         size=doc.size,
         status=doc.status,
         chunk_count=doc.chunk_count,
+        summary=doc.summary,
+        department=doc.department,
+        permission_level=doc.permission_level,
         owner_id=doc.owner_id,
         uploader_name=uploader.username if uploader else None,
         created_at=doc.created_at,
+        updated_at=doc.updated_at,
     )
 
 
+def _build_stages(job: DocumentProcessJob | None) -> list[ProcessStageOut]:
+    """由任务快照推导每个阶段的可视状态。"""
+    if job is None:
+        return [ProcessStageOut(key=k, label=STAGE_LABELS[k], status="done") for k in STAGE_ORDER]
+
+    current_idx = STAGE_ORDER.index(job.current_stage) if job.current_stage in STAGE_ORDER else 0
+    stages: list[ProcessStageOut] = []
+    for i, key in enumerate(STAGE_ORDER):
+        if job.status == "failed":
+            status = "failed" if key == job.current_stage else ("done" if i < current_idx else "pending")
+        elif job.status == "done":
+            status = "done"
+        elif i < current_idx:
+            status = "done"
+        elif i == current_idx:
+            status = "waiting_input" if job.status == "waiting_input" else "running"
+        else:
+            status = "pending"
+        stages.append(ProcessStageOut(key=key, label=STAGE_LABELS[key], status=status))
+    return stages
+
+
+async def _run_parse(document_id: int) -> None:
+    """异步：文件接收（已落盘）→ 内容解析（清洗）→ 暂停等待数据处理。"""
+    async with async_session_factory() as db:
+        doc = await db.get(Document, document_id)
+        job = await _get_job(db, document_id)
+        if doc is None or job is None:
+            return
+        try:
+            _set_stage(job, "upload", "done", STAGE_PROGRESS["upload"])
+            await db.commit()
+
+            _set_stage(job, "parse", "running", 20)
+            await db.commit()
+
+            loader = get_loader(doc.ext)
+            path = settings.storage_path / (doc.storage_path or f"uploads/{doc.id}.{doc.ext}")
+            loaded = loader.load(str(path))
+            job.extracted_text = _normalize(loaded.text)
+            _set_stage(job, "parse", "done", STAGE_PROGRESS["parse"])
+
+            _set_stage(job, "data", "waiting_input", STAGE_PROGRESS["data"])
+            await db.commit()
+        except Exception as exc:  # noqa: BLE001
+            job.status = "failed"
+            job.error_msg = str(exc)[:500]
+            doc.status = "failed"
+            doc.error_msg = str(exc)[:500]
+            await db.commit()
+
+
+async def _run_index(document_id: int) -> None:
+    """异步：文本分段 → 知识入库（向量化 + Qdrant）→ 处理完成。"""
+    async with async_session_factory() as db:
+        doc = await db.get(Document, document_id)
+        job = await _get_job(db, document_id)
+        if doc is None or job is None:
+            return
+        try:
+            _set_stage(job, "segment", "running", 55)
+            await db.commit()
+
+            chunks = split_text(
+                job.extracted_text or "",
+                chunk_size=settings.chunk_size,
+                chunk_overlap=settings.chunk_overlap,
+            )
+            chunk_objs = [
+                Chunk(document_id=doc.id, kb_id=doc.kb_id, seq=i, content=c)
+                for i, c in enumerate(chunks)
+            ]
+            db.add_all(chunk_objs)
+            await db.commit()
+            for c in chunk_objs:
+                await db.refresh(c)
+            _set_stage(job, "segment", "done", STAGE_PROGRESS["segment"])
+            await db.commit()
+
+            _set_stage(job, "index", "running", 70)
+            await db.commit()
+            if chunks:
+                vectors = await get_embedding().embed_batch(
+                    chunks, batch_size=settings.embedding_batch_size
+                )
+                payloads = [
+                    {"document_id": doc.id, "chunk_index": i, "content": c}
+                    for i, c in enumerate(chunks)
+                ]
+                get_vector_store().add([c.id for c in chunk_objs], vectors, payloads)
+            doc.chunk_count = len(chunks)
+            _set_stage(job, "index", "done", STAGE_PROGRESS["index"])
+
+            _set_stage(job, "complete", "done", STAGE_PROGRESS["complete"])
+            doc.status = "ready"
+            # 编译 Wiki 知识页 + 规则抽取图谱（幂等）
+            chunks_text = [c.content for c in chunk_objs]
+            await compile_wiki_page(db, doc, chunks_text)
+            await extract_graph(db, doc, chunks_text)
+            await db.commit()
+        except Exception as exc:  # noqa: BLE001
+            job.status = "failed"
+            job.error_msg = str(exc)[:500]
+            doc.status = "failed"
+            doc.error_msg = str(exc)[:500]
+            await db.commit()
+
+
 @router.get("", response_model=list[DocumentOut])
-async def list_documents(db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> list[DocumentOut]:
-    docs = (await db.execute(select(Document).order_by(Document.id.desc()))).scalars().all()
+async def list_documents(
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> list[DocumentOut]:
+    docs = (
+        await db.execute(
+            select(Document).order_by(Document.id.desc())
+        )
+    ).scalars().all()
     return [await _to_out(db, d) for d in docs]
 
 
 @router.post("", response_model=DocumentOut)
 async def upload_document(
     file: UploadFile = File(...),
-    description: str | None = Form(None),
     kb_id: int | None = Form(None),
     db: AsyncSession = Depends(get_db),
     current_user: UserLogin = Depends(get_current_admin_user),
@@ -82,8 +264,7 @@ async def upload_document(
         owner_id=current_user.id,
         name=filename,
         ext=ext,
-        size=0,
-        status="processing",
+        status="pending",
         chunk_count=0,
     )
     db.add(doc)
@@ -93,41 +274,102 @@ async def upload_document(
     upload_dir = settings.storage_path / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
     file_path = upload_dir / f"{doc.id}.{ext}"
-    file_path.write_bytes(await file.read())
-    doc.size = file_path.stat().st_size
+    content = await file.read()
+    file_path.write_bytes(content)
+    doc.size = len(content)
+    doc.storage_path = f"uploads/{doc.id}.{ext}"
 
-    try:
-        chunks = extract_chunks(str(file_path), ext)
-        if chunks:
-            chunk_objs = [
-                Chunk(document_id=doc.id, kb_id=kb_id, seq=i, content=c)
-                for i, c in enumerate(chunks)
-            ]
-            db.add_all(chunk_objs)
-            await db.commit()
-            for c in chunk_objs:
-                await db.refresh(c)
-            vectors = await get_embedding().embed_batch(
-                chunks, batch_size=settings.embedding_batch_size
-            )
-            payloads = [
-                {"document_id": doc.id, "chunk_index": i, "content": c}
-                for i, c in enumerate(chunks)
-            ]
-            get_vector_store().add([c.id for c in chunk_objs], vectors, payloads)
-            doc.chunk_count = len(chunks)
-        doc.status = "ready"
-    except Exception as exc:  # noqa: BLE001
-        doc.status = "failed"
-        raise HTTPException(500, f"文档处理失败：{exc}") from exc
-    finally:
-        await db.commit()
+    job = DocumentProcessJob(
+        document_id=doc.id, current_stage="upload", status="running", progress=0
+    )
+    db.add(job)
+    await db.commit()
 
+    asyncio.create_task(_run_parse(doc.id))
+    return await _to_out(db, doc)
+
+
+@router.get("/{document_id}/processing", response_model=DocumentProcessingOut)
+async def get_processing(
+    document_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> DocumentProcessingOut:
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.deleted_at is not None:
+        raise HTTPException(404, "文档不存在")
+    job = await _get_job(db, document_id)
+    if job is None:
+        return DocumentProcessingOut(
+            document_id=document_id,
+            status="done",
+            current_stage="complete",
+            progress=100,
+            doc_status=doc.status,
+            stages=_build_stages(None),
+        )
+    return DocumentProcessingOut(
+        document_id=document_id,
+        status=job.status,
+        current_stage=job.current_stage,
+        progress=job.progress,
+        error_msg=job.error_msg,
+        doc_status=doc.status,
+        stages=_build_stages(job),
+    )
+
+
+@router.post("/{document_id}/metadata", response_model=DocumentOut)
+async def submit_metadata(
+    document_id: int,
+    payload: DocumentMetadataSubmit,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> DocumentOut:
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.deleted_at is not None:
+        raise HTTPException(404, "文档不存在")
+
+    job = await _get_job(db, document_id)
+    if job is not None and job.current_stage != "data":
+        raise HTTPException(400, "当前不在数据处理阶段")
+
+    if not payload.summary.strip():
+        raise HTTPException(400, "简介不能为空")
+    if not payload.department.strip():
+        raise HTTPException(400, "所属部门不能为空")
+    if payload.permission_level not in PERMISSION_LEVELS:
+        raise HTTPException(400, "权限等级无效（L0~L5）")
+
+    doc.summary = payload.summary.strip()
+    doc.department = payload.department.strip()
+    doc.permission_level = payload.permission_level
+    if job is not None:
+        _set_stage(job, "data", "running", STAGE_PROGRESS["data"])
+    await db.commit()
+
+    asyncio.create_task(_run_index(document_id))
+    return await _to_out(db, doc)
+
+
+@router.get("/{document_id}", response_model=DocumentOut)
+async def get_document(
+    document_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> DocumentOut:
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.deleted_at is not None:
+        raise HTTPException(404, "文档不存在")
     return await _to_out(db, doc)
 
 
 @router.delete("/{document_id}", status_code=204)
-async def delete_document(document_id: int, db: AsyncSession = Depends(get_db), current_user: UserLogin = Depends(get_current_admin_user)) -> None:
+async def delete_document(
+    document_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> None:
     doc = await db.get(Document, document_id)
     if doc is None:
         raise HTTPException(404, "文档不存在")

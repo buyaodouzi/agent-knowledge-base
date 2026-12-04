@@ -34,6 +34,9 @@ from app.models.chat_feedback import ChatFeedback
 from app.models.chat_session import ChatSession
 from app.models.chunk import Chunk
 from app.models.document import Document
+from app.models.document_process_job import DocumentProcessJob
+from app.models.evaluation import EvalCase, EvalQuestion, EvalReport
+from app.models.graph import GraphEdge, GraphNode
 from app.models.knowledge_base import KnowledgeBase
 from app.models.llm_provider import LlmProvider
 from app.models.llm_usage_log import LlmUsageLog
@@ -57,6 +60,7 @@ from app.models.user_quota import UserQuota
 from app.models.user_role import UserRole
 from app.models.user_token import UserToken
 from app.models.verify_code import VerifyCode
+from app.models.wiki_page import WikiPage
 
 __all__ = [
     # 登录与资料
@@ -81,6 +85,14 @@ __all__ = [
     # 知识库
     "Document",
     "Chunk",
+    "DocumentProcessJob",
+    "WikiPage",
+    "GraphNode",
+    "GraphEdge",
+    # 评估
+    "EvalQuestion",
+    "EvalReport",
+    "EvalCase",
     # 对话
     "ChatSession",
     "Message",
