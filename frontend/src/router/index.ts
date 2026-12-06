@@ -82,6 +82,12 @@ const routes = [
     meta: { title: 'Agent 管理' },
   },
   {
+    path: '/orchestrations',
+    name: 'orchestrations',
+    component: () => import('@/views/OrchestrationView.vue'),
+    meta: { title: '多 Agent 编排' },
+  },
+  {
     path: '/quota',
     name: 'quota',
     component: () => import('@/views/QuotaManageView.vue'),

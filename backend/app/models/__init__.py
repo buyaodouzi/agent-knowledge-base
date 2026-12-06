@@ -41,6 +41,7 @@ from app.models.knowledge_base import KnowledgeBase
 from app.models.llm_provider import LlmProvider
 from app.models.llm_usage_log import LlmUsageLog
 from app.models.message import Message
+from app.models.orchestration import AgentOrchestration, OrchestrationMember, OrchestrationRun, OrchestrationStep
 from app.models.permission import Permission
 from app.models.recharge_log import RechargeLog
 from app.models.retrieval_log import RetrievalLog
@@ -108,4 +109,9 @@ __all__ = [
     "UserModel",
     "UserQuota",
     "SystemConfig",
+    # 多 Agent 编排
+    "AgentOrchestration",
+    "OrchestrationMember",
+    "OrchestrationRun",
+    "OrchestrationStep",
 ]

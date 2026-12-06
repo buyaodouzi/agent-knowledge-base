@@ -556,3 +556,60 @@ export interface EvalLatest {
 export function getEvaluationLatest() {
   return http.get<EvalLatest>('/evaluation/latest').then((r) => r.data)
 }
+
+// ---------- 多 Agent 编排 ----------
+export interface OrchestrationBrief {
+  id: number
+  name: string
+  description: string | null
+  supervisor_agent_id: number
+  mode: string
+  budget_points: number
+  human_review: number
+  enabled: number
+  member_count: number
+  created_at: string
+}
+export interface OrchestrationMember {
+  agent_id: number
+  role: string
+  order_seq: number
+  enabled: number
+  agent: Agent | null
+}
+export interface OrchestrationDetail {
+  id: number
+  name: string
+  description: string | null
+  supervisor_agent_id: number
+  mode: string
+  budget_points: number
+  human_review: number
+  enabled: number
+  supervisor: Agent | null
+  members: OrchestrationMember[]
+}
+export interface OrchestrationPayload {
+  name: string
+  description?: string | null
+  supervisor_agent_id: number
+  budget_points?: number
+  human_review?: number
+  enabled?: number
+  members: { agent_id: number; role: string; order_seq: number; enabled?: number }[]
+}
+export function listOrchestrations() {
+  return http.get<OrchestrationBrief[]>('/orchestrations').then((r) => r.data)
+}
+export function getOrchestration(id: number) {
+  return http.get<OrchestrationDetail>(`/orchestrations/${id}`).then((r) => r.data)
+}
+export function createOrchestration(payload: OrchestrationPayload) {
+  return http.post<OrchestrationDetail>('/orchestrations', payload).then((r) => r.data)
+}
+export function updateOrchestration(id: number, payload: OrchestrationPayload) {
+  return http.patch<OrchestrationDetail>(`/orchestrations/${id}`, payload).then((r) => r.data)
+}
+export function deleteOrchestration(id: number) {
+  return http.delete(`/orchestrations/${id}`).then((r) => r.data)
+}

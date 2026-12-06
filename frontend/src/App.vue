@@ -112,6 +112,7 @@ const menuItems: MenuItem[] = [
   { label: '模型管理', path: '/llm', icon: Cpu },
   { label: '工具管理', path: '/tools', icon: Tools },
   { label: 'Agent 管理', path: '/agents', icon: Avatar },
+  { label: '多 Agent 编排', path: '/orchestrations', icon: Share },
   { label: '额度管理', path: '/quota', icon: Coin },
 ]
 
