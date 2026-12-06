@@ -36,7 +36,7 @@ class OrchestrationIn(BaseModel):
     name: str
     description: str | None = None
     supervisor_agent_id: int
-    budget_points: int = 0
+    budget_points: float = 0.0
     human_review: int = 0
     enabled: int = 1
     members: list[MemberIn] = []
@@ -50,7 +50,7 @@ class OrchestrationBrief(BaseModel):
     description: str | None
     supervisor_agent_id: int
     mode: str
-    budget_points: int
+    budget_points: float
     human_review: int
     enabled: int
     member_count: int = 0
@@ -71,7 +71,7 @@ class OrchestrationDetail(BaseModel):
     description: str | None
     supervisor_agent_id: int
     mode: str
-    budget_points: int
+    budget_points: float
     human_review: int
     enabled: int
     supervisor: AgentOut | None = None
@@ -85,7 +85,7 @@ class StepIn(BaseModel):
     instruction: str | None = None
     output: str | None = None
     tokens: int = 0
-    points: int = 0
+    points: float = 0.0
     latency_ms: int = 0
 
 
@@ -97,7 +97,7 @@ class RunIn(BaseModel):
     plan: list | None = None
     status: str = "success"
     latency_ms: int = 0
-    total_points: int = 0
+    total_points: float = 0.0
     error_msg: str | None = None
     steps: list[StepIn] = []
 
@@ -110,7 +110,7 @@ class RunOut(BaseModel):
     trace_id: str | None
     status: str
     latency_ms: int
-    total_points: int
+    total_points: float
     error_msg: str | None
     created_at: datetime
 
@@ -336,7 +336,7 @@ class StepOut(BaseModel):
     instruction: str | None
     output: str | None
     tokens: int
-    points: int
+    points: float
     latency_ms: int
 
 

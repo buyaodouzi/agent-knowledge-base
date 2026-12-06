@@ -218,7 +218,7 @@ class UsageRecordIn(BaseModel):
 
 class QuotaCheckOut(BaseModel):
     allowed: bool
-    remaining: int | None = None
+    remaining: float | None = None
 
 
 class QuotaConsumeIn(BaseModel):
@@ -230,7 +230,8 @@ class QuotaConsumeIn(BaseModel):
 
 class QuotaConsumeOut(BaseModel):
     ok: bool
-    remaining: int | None = None
+    remaining: float | None = None
+    points: float = 0.0
 
 
 class ModelConfigOut(BaseModel):

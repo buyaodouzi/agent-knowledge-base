@@ -232,7 +232,7 @@ async def consume_quota(
     remaining = (
         float((q.quota_points or 0) - q.used_points) if (q.quota_points or 0) > 0 else None
     )
-    return QuotaConsumeOut(ok=True, remaining=remaining)
+    return QuotaConsumeOut(ok=True, remaining=remaining, points=float(points))
 
 
 @router.get("/models", response_model=list[str])

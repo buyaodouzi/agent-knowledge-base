@@ -6,7 +6,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Text, text
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, text
 from sqlalchemy.dialects.mysql import BIGINT, TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,8 +31,8 @@ class AgentOrchestration(Base):
     mode: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default=text("'supervisor'"), comment="编排模式：supervisor"
     )
-    budget_points: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0"), comment="单次运行积分预算上限（0=不限）"
+    budget_points: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default=text("0"), comment="单次运行积分预算上限（0=不限）"
     )
     human_review: Mapped[int] = mapped_column(
         TINYINT, nullable=False, server_default=text("0"), comment="是否开启人机审批：1是 0否"
@@ -87,7 +87,7 @@ class OrchestrationRun(Base):
     plan: Mapped[list | None] = mapped_column(JSON, comment="主管拆解计划")
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'running'"), comment="状态：running/success/failed/interrupted")
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"), comment="总耗时（毫秒）")
-    total_points: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"), comment="本次消耗积分")
+    total_points: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0"), comment="本次消耗积分")
     error_msg: Mapped[str | None] = mapped_column(String(512), comment="失败原因")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), comment="创建时间")
 
@@ -111,6 +111,6 @@ class OrchestrationStep(Base):
     instruction: Mapped[str | None] = mapped_column(Text, comment="本步指令/子任务")
     output: Mapped[str | None] = mapped_column(Text, comment="本步输出")
     tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"), comment="本步 token 数")
-    points: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"), comment="本步积分")
+    points: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0"), comment="本步积分")
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"), comment="本步耗时（毫秒）")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), comment="创建时间")

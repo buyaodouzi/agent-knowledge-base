@@ -75,7 +75,7 @@
           <div class="field-hint">子 Agent 负责执行主 Agent 分派的具体任务（各自绑定工具/知识库）。</div>
         </el-form-item>
         <el-form-item label="预算上限">
-          <el-input-number v-model="form.budget_points" :min="0" :step="10" />
+          <el-input-number v-model="form.budget_points" :min="0" :step="0.1" :precision="4" />
           <span class="field-hint">0 表示不限（积分）</span>
         </el-form-item>
         <el-form-item label="人机审批">
