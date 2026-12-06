@@ -613,3 +613,36 @@ export function updateOrchestration(id: number, payload: OrchestrationPayload) {
 export function deleteOrchestration(id: number) {
   return http.delete(`/orchestrations/${id}`).then((r) => r.data)
 }
+
+export interface OrchestrationRun {
+  id: number
+  orchestration_id: number
+  trace_id: string | null
+  status: string
+  latency_ms: number
+  total_points: number
+  error_msg: string | null
+  created_at: string
+}
+export interface OrchestrationStepDetail {
+  step_no: number
+  agent_id: number | null
+  role: string
+  instruction: string | null
+  output: string | null
+  tokens: number
+  points: number
+  latency_ms: number
+}
+export interface OrchestrationRunDetail extends OrchestrationRun {
+  input: string | null
+  output: string | null
+  plan: Array<{ agent_id: number; instruction: string }> | null
+  steps: OrchestrationStepDetail[]
+}
+export function listOrchestrationRuns(orchId: number) {
+  return http.get<OrchestrationRun[]>(`/orchestrations/${orchId}/runs`).then((r) => r.data)
+}
+export function getOrchestrationRun(runId: number) {
+  return http.get<OrchestrationRunDetail>(`/orchestrations/runs/${runId}`).then((r) => r.data)
+}

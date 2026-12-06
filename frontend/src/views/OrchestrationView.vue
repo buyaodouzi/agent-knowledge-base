@@ -33,9 +33,10 @@
           <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '启用' : '停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="140">
+      <el-table-column label="操作" width="210">
         <template #default="{ row }">
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+          <el-button link type="success" @click="openRuns(row)">运行记录</el-button>
           <el-button link type="danger" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
@@ -91,6 +92,73 @@
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 运行记录弹窗 -->
+    <el-dialog v-model="runDialogVisible" :title="`运行记录 - ${runOrchName}`" width="880px">
+      <div class="run-layout">
+        <div class="run-list">
+          <el-table
+            :data="runs"
+            v-loading="runsLoading"
+            highlight-current-row
+            @row-click="selectRun"
+            empty-text="暂无运行记录"
+            height="420"
+          >
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="runStatusType(row.status)" size="small">{{ runStatusLabel(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="积分" width="90" align="right">
+              <template #default="{ row }">{{ Number(row.total_points).toFixed(4) }}</template>
+            </el-table-column>
+            <el-table-column label="耗时" width="90" align="right">
+              <template #default="{ row }">{{ row.latency_ms }}ms</template>
+            </el-table-column>
+            <el-table-column label="时间" min-width="130">
+              <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
+        <div class="run-detail" v-loading="runDetailLoading">
+          <template v-if="runDetail">
+            <div class="detail-section">
+              <div class="section-title">用户输入</div>
+              <div class="text-box">{{ runDetail.input || '—' }}</div>
+            </div>
+            <div class="detail-section">
+              <div class="section-title">主管拆解计划</div>
+              <div v-if="runDetail.plan?.length" class="plan-list">
+                <div v-for="(p, i) in runDetail.plan" :key="i" class="plan-item">
+                  <span class="plan-no">{{ i + 1 }}</span>
+                  <span class="plan-text">{{ p.instruction }}</span>
+                </div>
+              </div>
+              <div v-else class="muted">—</div>
+            </div>
+            <div class="detail-section">
+              <div class="section-title">执行步骤（{{ runDetail.steps.length }}）</div>
+              <div v-if="runDetail.steps.length" class="step-list">
+                <div v-for="s in runDetail.steps" :key="s.step_no" class="step-item">
+                  <div class="step-head">
+                    <span class="step-no">步骤 {{ s.step_no }}</span>
+                    <span class="muted">{{ agentName(s.agent_id ?? 0) }}</span>
+                  </div>
+                  <div class="step-output">{{ s.output || '—' }}</div>
+                </div>
+              </div>
+              <div v-else class="muted">—</div>
+            </div>
+            <div class="detail-section">
+              <div class="section-title">最终输出</div>
+              <div class="text-box">{{ runDetail.output || '—' }}</div>
+            </div>
+          </template>
+          <el-empty v-else description="选择左侧运行记录查看详情" :image-size="80" />
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -105,8 +173,12 @@ import {
   updateOrchestration,
   deleteOrchestration,
   listAgents,
+  listOrchestrationRuns,
+  getOrchestrationRun,
   type OrchestrationBrief,
   type OrchestrationPayload,
+  type OrchestrationRun,
+  type OrchestrationRunDetail,
 } from '@/api/admin'
 
 const loading = ref(false)
@@ -207,6 +279,55 @@ async function remove(row: OrchestrationBrief) {
   await load()
 }
 
+// ---------- 运行记录 ----------
+const runDialogVisible = ref(false)
+const runOrchName = ref('')
+const runs = ref<OrchestrationRun[]>([])
+const runsLoading = ref(false)
+const runDetail = ref<OrchestrationRunDetail | null>(null)
+const runDetailLoading = ref(false)
+
+async function openRuns(row: OrchestrationBrief) {
+  runOrchName.value = row.name
+  runDialogVisible.value = true
+  runDetail.value = null
+  runsLoading.value = true
+  try {
+    runs.value = await listOrchestrationRuns(row.id)
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    runsLoading.value = false
+  }
+}
+
+async function selectRun(run: OrchestrationRun) {
+  runDetailLoading.value = true
+  try {
+    runDetail.value = await getOrchestrationRun(run.id)
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    runDetailLoading.value = false
+  }
+}
+
+function runStatusLabel(s: string) {
+  return { running: '运行中', success: '成功', interrupted: '待审批', failed: '失败' }[s] ?? s
+}
+function runStatusType(s: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (s === 'success') return 'success'
+  if (s === 'interrupted') return 'warning'
+  if (s === 'failed') return 'danger'
+  return 'info'
+}
+function formatDate(iso: string) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
 onMounted(load)
 </script>
 
@@ -220,4 +341,22 @@ onMounted(load)
 .member-row { display: flex; align-items: center; gap: 8px; }
 .member-agent { flex: 1; }
 .member-role { width: 160px; }
+
+/* 运行记录 */
+.run-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 12px; }
+.run-list :deep(.el-table) { border-radius: 8px; }
+.run-detail { min-height: 420px; max-height: 420px; overflow-y: auto; padding-right: 4px; }
+.detail-section { margin-bottom: 12px; }
+.section-title { font-size: 13px; font-weight: 600; color: #303133; margin-bottom: 6px; }
+.text-box { white-space: pre-wrap; background: #f8fafc; border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.7; color: #606266; word-break: break-all; }
+.plan-list { display: flex; flex-direction: column; gap: 6px; }
+.plan-item { display: flex; gap: 8px; padding: 6px 8px; border: 1px solid #eef1f6; border-radius: 8px; }
+.plan-no { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; background: #ecf5ff; color: #409eff; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.plan-text { font-size: 12px; color: #606266; line-height: 1.6; }
+.step-list { display: flex; flex-direction: column; gap: 8px; }
+.step-item { border: 1px solid #eef1f6; border-radius: 8px; padding: 8px 10px; }
+.step-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.step-no { font-size: 12px; font-weight: 600; color: #409eff; }
+.step-output { font-size: 12px; color: #606266; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+.muted { color: var(--el-text-color-secondary); font-size: 12px; }
 </style>
