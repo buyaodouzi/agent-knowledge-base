@@ -1,4 +1,4 @@
-<!-- QuotaManageView.vue —— 额度管理：额度=积分(1元=100积分)，消费按模型积分率扣积分。 -->
+﻿<!-- QuotaManageView.vue —— 额度管理：额度=积分(1元=100积分)，消费按模型积分率扣积分。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -535,7 +535,7 @@ watch(usageCustomRange, () => {
 .summary-value {
   font-size: 20px;
   font-weight: 600;
-  color: #303133;
+  color: var(--el-text-color-primary);
 }
 .edit-icon {
   cursor: pointer;

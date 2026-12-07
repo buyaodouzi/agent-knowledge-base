@@ -1,4 +1,4 @@
-<!-- OrchestrationView.vue —— 多 Agent 编排：指定主 Agent（分发）+ 子 Agent（执行）。 -->
+﻿<!-- OrchestrationView.vue —— 多 Agent 编排：指定主 Agent（分发）+ 子 Agent（执行）。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -347,16 +347,16 @@ onMounted(load)
 .run-list :deep(.el-table) { border-radius: 8px; }
 .run-detail { min-height: 420px; max-height: 420px; overflow-y: auto; padding-right: 4px; }
 .detail-section { margin-bottom: 12px; }
-.section-title { font-size: 13px; font-weight: 600; color: #303133; margin-bottom: 6px; }
-.text-box { white-space: pre-wrap; background: #f8fafc; border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.7; color: #606266; word-break: break-all; }
+.section-title { font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); margin-bottom: 6px; }
+.text-box { white-space: pre-wrap; background: #f8fafc; border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.7; color: var(--el-text-color-regular); word-break: break-all; }
 .plan-list { display: flex; flex-direction: column; gap: 6px; }
 .plan-item { display: flex; gap: 8px; padding: 6px 8px; border: 1px solid #eef1f6; border-radius: 8px; }
-.plan-no { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; background: #ecf5ff; color: #409eff; font-size: 12px; display: flex; align-items: center; justify-content: center; }
-.plan-text { font-size: 12px; color: #606266; line-height: 1.6; }
+.plan-no { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.plan-text { font-size: 12px; color: var(--el-text-color-regular); line-height: 1.6; }
 .step-list { display: flex; flex-direction: column; gap: 8px; }
 .step-item { border: 1px solid #eef1f6; border-radius: 8px; padding: 8px 10px; }
 .step-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.step-no { font-size: 12px; font-weight: 600; color: #409eff; }
-.step-output { font-size: 12px; color: #606266; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+.step-no { font-size: 12px; font-weight: 600; color: var(--el-color-primary); }
+.step-output { font-size: 12px; color: var(--el-text-color-regular); line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 </style>

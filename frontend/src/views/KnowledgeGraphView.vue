@@ -1,4 +1,4 @@
-<!-- KnowledgeGraphView.vue —— 知识图谱：对接 /knowledge-graph，真实节点/边 + 聚类画布。 -->
+﻿<!-- KnowledgeGraphView.vue —— 知识图谱：对接 /knowledge-graph，真实节点/边 + 聚类画布。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -55,10 +55,10 @@ const graph = ref<GraphData | null>(null)
 const loading = ref(false)
 
 const stats = computed(() => [
-  { label: '图谱节点', value: graph.value?.overview.node_count ?? 0, icon: Share, color: '#409eff', bg: '#ecf5ff' },
-  { label: '图谱边', value: graph.value?.overview.edge_count ?? 0, icon: Connection, color: '#529b2e', bg: '#f0faeb' },
-  { label: '知识页节点', value: graph.value?.overview.knowledge_page_node_count ?? 0, icon: Reading, color: '#b8860b', bg: '#fdf7e6' },
-  { label: '来源文档节点', value: graph.value?.overview.source_node_count ?? 0, icon: Document, color: '#909399', bg: '#f4f5f7' },
+  { label: '图谱节点', value: graph.value?.overview.node_count ?? 0, icon: Share, color: 'var(--el-color-primary)', bg: 'var(--el-color-primary-light-9)' },
+  { label: '图谱边', value: graph.value?.overview.edge_count ?? 0, icon: Connection, color: 'var(--el-color-success)', bg: '#f0faeb' },
+  { label: '知识页节点', value: graph.value?.overview.knowledge_page_node_count ?? 0, icon: Reading, color: 'var(--el-color-warning)', bg: '#fdf7e6' },
+  { label: '来源文档节点', value: graph.value?.overview.source_node_count ?? 0, icon: Document, color: 'var(--el-text-color-secondary)', bg: '#f4f5f7' },
 ])
 
 interface Pos { x: number; y: number; node: GraphNodeItem }

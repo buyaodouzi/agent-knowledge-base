@@ -1,4 +1,4 @@
-<!-- EvaluationView.vue —— 评估与优化（问答质量控制台）：对接 /evaluation/latest。 -->
+﻿<!-- EvaluationView.vue —— 评估与优化（问答质量控制台）：对接 /evaluation/latest。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -94,8 +94,8 @@
             </div>
             <div class="metric-name">{{ m.name }}</div>
             <div class="metric-desc">{{ m.desc }}</div>
-            <div class="metric-score" :style="{ color: m.tone === 'risk' ? '#f56c6c' : '#529b2e' }">{{ m.value }}<span class="unit">%</span></div>
-            <div class="metric-track"><div class="metric-fill" :style="{ width: m.value + '%', background: m.tone === 'risk' ? '#f56c6c' : '#67c23a' }" /></div>
+            <div class="metric-score" :style="{ color: m.tone === 'risk' ? 'var(--el-color-danger)' : 'var(--el-color-success)' }">{{ m.value }}<span class="unit">%</span></div>
+            <div class="metric-track"><div class="metric-fill" :style="{ width: m.value + '%', background: m.tone === 'risk' ? 'var(--el-color-danger)' : 'var(--el-color-success)' }" /></div>
           </div>
         </div>
       </el-card>
@@ -164,27 +164,27 @@ onMounted(load)
 .panel-sub { font-size: 13px; color: var(--el-text-color-secondary); }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
-.dot-emerald { background: #67c23a; }
+.dot-emerald { background: var(--el-color-success); }
 .gauge-wrap { position: relative; width: 170px; height: 170px; margin: 12px auto; }
 .gauge { width: 100%; height: 100%; transform: rotate(-90deg); }
 .gauge-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.gauge-score { font-size: 30px; font-weight: 700; color: #b8860b; }
+.gauge-score { font-size: 30px; font-weight: 700; color: var(--el-color-warning); }
 .gauge-label { font-size: 12px; color: var(--el-text-color-secondary); }
-.score-foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #529b2e; justify-content: center; }
+.score-foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--el-color-success); justify-content: center; }
 .score-foot .muted { margin-left: 6px; }
 .eval-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .eval-cell { border: 1px solid #eef1f6; border-radius: 10px; padding: 10px 12px; }
 .eval-cell.warn { border-color: #f5d3d3; background: #fdf7f7; }
-.eval-value { font-size: 24px; font-weight: 600; color: #303133; margin: 2px 0; }
+.eval-value { font-size: 24px; font-weight: 600; color: var(--el-text-color-primary); margin: 2px 0; }
 .unit { font-size: 14px; font-weight: 400; color: var(--el-text-color-secondary); margin-left: 2px; }
-.improve-value { font-size: 30px; font-weight: 700; color: #b8860b; margin: 10px 0 2px; }
-.improve-label { font-size: 14px; font-weight: 500; color: #303133; }
+.improve-value { font-size: 30px; font-weight: 700; color: var(--el-color-warning); margin: 10px 0 2px; }
+.improve-label { font-size: 14px; font-weight: 500; color: var(--el-text-color-primary); }
 .improve-bar { margin-top: 10px; }
 .improve-track { height: 8px; border-radius: 999px; background: #f2f5f9; overflow: hidden; }
 .improve-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #f5cf68, #e6b84d); }
 .improve-target { display: flex; justify-content: space-between; margin-top: 4px; }
 .improve-nums { display: flex; gap: 24px; margin: 12px 0; }
-.num { font-size: 20px; font-weight: 600; color: #303133; }
+.num { font-size: 20px; font-weight: 600; color: var(--el-text-color-primary); }
 .improve-btn { width: 100%; }
 .metric-panel { margin-bottom: 16px; }
 .metric-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; margin-top: 12px; }
@@ -192,8 +192,8 @@ onMounted(load)
 .metric-card.risk { border-color: #f5d3d3; background: #fdf7f7; }
 .metric-card.good { background: #fbfdf8; }
 .metric-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.metric-code { font-size: 12px; color: #c0c4cc; }
-.metric-name { font-size: 13px; font-weight: 600; color: #303133; }
+.metric-code { font-size: 12px; color: var(--el-text-color-placeholder); }
+.metric-name { font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); }
 .metric-desc { font-size: 11px; color: var(--el-text-color-secondary); margin: 4px 0 8px; min-height: 30px; }
 .metric-score { font-size: 22px; font-weight: 600; }
 .metric-track { height: 4px; border-radius: 999px; background: #f2f5f9; overflow: hidden; margin-top: 6px; }
@@ -203,6 +203,6 @@ onMounted(load)
 .case-item { border: 1px solid #eef1f6; border-radius: 10px; padding: 10px 12px; }
 .case-item-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .case-id { font-size: 12px; color: var(--el-text-color-secondary); }
-.case-q { font-size: 13px; color: #303133; margin-bottom: 4px; }
-.case-detail { font-size: 12px; color: #606266; }
+.case-q { font-size: 13px; color: var(--el-text-color-primary); margin-bottom: 4px; }
+.case-detail { font-size: 12px; color: var(--el-text-color-regular); }
 </style>

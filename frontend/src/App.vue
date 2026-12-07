@@ -1,6 +1,12 @@
 <!-- App.vue —— 管理后台根组件：左右布局（左侧功能栏 + 右侧内容展示区）。 -->
 <template>
-  <div class="admin-shell">
+  <!-- 登录页：独立页面，不渲染侧栏 -->
+  <div v-if="isLoginPage" class="standalone-page">
+    <router-view />
+  </div>
+
+  <!-- 已登录：左右布局（侧栏 + 内容区） -->
+  <div v-else class="admin-shell">
     <!-- 左侧功能栏 -->
     <aside class="sidebar">
       <div class="logo">管理后台</div>
@@ -56,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, type Component } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -119,6 +125,9 @@ const menuItems: MenuItem[] = [
 const route = useRoute()
 const router = useRouter()
 
+// 登录页为独立页面，不渲染侧栏
+const isLoginPage = computed(() => route.path === '/login')
+
 const openGroups = ref<string[]>(['知识库管理'])
 
 function isActive(path: string) {
@@ -157,6 +166,11 @@ function onLogout() {
 </script>
 
 <style scoped>
+.standalone-page {
+  height: 100vh;
+  width: 100%;
+}
+
 .admin-shell {
   display: flex;
   height: 100vh;
@@ -169,8 +183,8 @@ function onLogout() {
   flex-direction: column;
   flex-shrink: 0;
   width: 200px;
-  background: #1f2d3d;
-  color: #fff;
+  background: var(--kb-sidebar-bg);
+  color: var(--kb-sidebar-text);
 }
 .logo {
   height: 56px;
@@ -179,18 +193,15 @@ function onLogout() {
   padding: 0 20px;
   font-size: 16px;
   font-weight: 700;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--kb-sidebar-text-strong);
+  border-bottom: 1px solid var(--kb-sidebar-divider);
   flex-shrink: 0;
 }
 .menu {
   flex: 1;
   overflow-y: auto;
   padding: 8px 0;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.menu::-webkit-scrollbar {
-  width: 0;
+  overscroll-behavior: contain;
 }
 .menu-item {
   display: flex;
@@ -199,16 +210,16 @@ function onLogout() {
   height: 44px;
   padding: 0 20px;
   cursor: pointer;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--kb-sidebar-text);
   transition: background 0.2s, color 0.2s;
 }
 .menu-item:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--kb-sidebar-bg-hover);
+  color: var(--kb-sidebar-text-active);
 }
 .menu-item.active {
-  background: #409eff;
-  color: #fff;
+  background: var(--kb-sidebar-bg-active);
+  color: var(--kb-sidebar-text-active);
 }
 .menu-icon {
   font-size: 18px;
@@ -227,7 +238,7 @@ function onLogout() {
   transform: rotate(180deg);
 }
 .sub-menu {
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--kb-sidebar-sub-bg);
 }
 .sub-item {
   height: 38px;
@@ -248,18 +259,18 @@ function onLogout() {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--kb-sidebar-divider);
 }
 .user-name {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--kb-sidebar-text-strong);
   max-width: 100px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .logout-btn {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--kb-sidebar-text);
 }
 
 .content {
@@ -267,13 +278,8 @@ function onLogout() {
   min-width: 0;
   overflow: auto;
   padding: 20px;
-  background: #f5f7fa;
+  background: var(--kb-content-bg);
   box-sizing: border-box;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.content::-webkit-scrollbar {
-  width: 0;
-  height: 0;
+  overscroll-behavior: contain;
 }
 </style>

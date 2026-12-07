@@ -1,4 +1,4 @@
-<!-- RagDocView.vue —— 资料中心：企业资料统一管理 + 真实导入/详情（对接后端）。 -->
+﻿<!-- RagDocView.vue —— 资料中心：企业资料统一管理 + 真实导入/详情（对接后端）。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -293,10 +293,10 @@ async function loadDocs() {
 }
 
 const stats = computed(() => [
-  { label: '总资料', value: docs.value.length, icon: Folder, color: '#409eff', bg: '#ecf5ff' },
-  { label: '已完成', value: docs.value.filter((d) => d.status === 'ready').length, icon: CircleCheck, color: '#529b2e', bg: '#f0faeb' },
-  { label: '处理中', value: docs.value.filter((d) => d.status !== 'ready' && d.status !== 'failed').length, icon: Loading, color: '#b8860b', bg: '#fdf7e6' },
-  { label: '异常', value: docs.value.filter((d) => d.status === 'failed').length, icon: Document, color: '#f56c6c', bg: '#fdf0f0' },
+  { label: '总资料', value: docs.value.length, icon: Folder, color: 'var(--el-color-primary)', bg: 'var(--el-color-primary-light-9)' },
+  { label: '已完成', value: docs.value.filter((d) => d.status === 'ready').length, icon: CircleCheck, color: 'var(--el-color-success)', bg: '#f0faeb' },
+  { label: '处理中', value: docs.value.filter((d) => d.status !== 'ready' && d.status !== 'failed').length, icon: Loading, color: 'var(--el-color-warning)', bg: '#fdf7e6' },
+  { label: '异常', value: docs.value.filter((d) => d.status === 'failed').length, icon: Document, color: 'var(--el-color-danger)', bg: '#fdf0f0' },
 ])
 
 const filteredDocs = computed(() =>
@@ -488,48 +488,48 @@ onMounted(loadDocs)
 .search { width: 220px; }
 .tabs { display: flex; gap: 4px; }
 .tab { padding: 4px 12px; border-radius: 6px; font-size: 13px; color: var(--el-text-color-regular); cursor: pointer; }
-.tab.active { background: #ecf5ff; color: #409eff; font-weight: 500; }
+.tab.active { background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 500; }
 .mini-select { width: 130px; }
 .table { background: #fff; border-radius: 10px; }
-.doc-title { font-size: 14px; color: #303133; }
+.doc-title { font-size: 14px; color: var(--el-text-color-primary); }
 .kind { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; }
 .k-pdf { color: #c45656; background: #fdf0f0; } .k-md { color: #7a5bd6; background: #f2eefc; }
-.k-docx { color: #337ecc; background: #eef4fd; } .k-txt { color: #909399; background: #f4f5f7; }
+.k-docx { color: #337ecc; background: #eef4fd; } .k-txt { color: var(--el-text-color-secondary); background: #f4f5f7; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 
 .detail-block { border: 1px solid #eef1f6; border-radius: 10px; padding: 12px 14px; }
 .detail-block-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.detail-block-title { font-size: 13px; font-weight: 600; color: #303133; }
+.detail-block-title { font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); }
 .detail-doc-title { margin: 4px 0 6px; font-size: 18px; font-weight: 600; }
 .detail-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .detail-desc { margin: 8px 0 0; font-size: 13px; color: var(--el-text-color-regular); }
 .detail-meta-nums { display: flex; gap: 24px; margin-top: 12px; }
 .num-item { display: flex; flex-direction: column; gap: 2px; }
-.num { font-size: 20px; font-weight: 600; color: #303133; }
+.num { font-size: 20px; font-weight: 600; color: var(--el-text-color-primary); }
 
 .upload-area :deep(.el-upload-dragger) { padding: 22px; }
-.upload-icon { font-size: 36px; color: #c0c4cc; }
-.upload-text { font-size: 13px; color: #606266; margin-top: 6px; }
+.upload-icon { font-size: 36px; color: var(--el-text-color-placeholder); }
+.upload-text { font-size: 13px; color: var(--el-text-color-regular); margin-top: 6px; }
 .upload-hint { font-size: 12px; color: var(--el-text-color-secondary); margin-top: 4px; }
 .or-row { text-align: center; color: var(--el-text-color-secondary); font-size: 12px; margin: 10px 0; }
 .demo-btn { width: 100%; }
 .meta-preview { margin-top: 12px; border: 1px solid #eef1f6; border-radius: 10px; padding: 8px 12px; }
 .meta-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
 .import-progress-head { display: flex; justify-content: space-between; margin-bottom: 6px; }
-.import-progress-val { font-size: 15px; font-weight: 600; color: #409eff; }
+.import-progress-val { font-size: 15px; font-weight: 600; color: var(--el-color-primary); }
 .import-progress-track { height: 8px; border-radius: 999px; background: #f2f5f9; overflow: hidden; }
-.import-progress-fill { height: 100%; border-radius: 999px; background: #409eff; transition: width 0.5s; }
+.import-progress-fill { height: 100%; border-radius: 999px; background: var(--el-color-primary); transition: width 0.5s; }
 .import-tip { font-size: 13px; color: var(--el-text-color-secondary); margin: 12px 0; }
 .data-form { margin-top: 4px; }
-.static-field { color: #303133; font-size: 13px; }
+.static-field { color: var(--el-text-color-primary); font-size: 13px; }
 .import-stages { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .import-stage { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #eef1f6; border-radius: 8px; }
 .import-stage.is-running { border-color: #f0d58a; background: #fdf9ee; }
 .import-stage.is-waiting_input { border-color: #f0d58a; background: #fdf9ee; }
 .import-stage.is-done { border-color: #c8e6c9; background: #f3faf3; }
 .import-stage.is-failed { border-color: #f5d3d3; background: #fdf7f7; }
-.import-stage-no { font-size: 11px; color: #c0c4cc; }
+.import-stage-no { font-size: 11px; color: var(--el-text-color-placeholder); }
 .import-stage-main { flex: 1; min-width: 0; }
-.import-stage-label { font-size: 13px; font-weight: 500; color: #303133; }
+.import-stage-label { font-size: 13px; font-weight: 500; color: var(--el-text-color-primary); }
 .import-error { margin-top: 12px; }
 </style>

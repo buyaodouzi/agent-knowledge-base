@@ -1,4 +1,4 @@
-<!-- KnowledgeBaseView.vue —— 知识库平台：真实统计看板（对接 /knowledge-bases/overview）。 -->
+﻿<!-- KnowledgeBaseView.vue —— 知识库平台：真实统计看板（对接 /knowledge-bases/overview）。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -102,10 +102,10 @@ const overview = ref<KnowledgeOverview | null>(null)
 const loading = ref(false)
 
 const statCards = computed(() => [
-  { label: '知识库', value: overview.value?.kb_count ?? 0, icon: Folder, color: '#409eff', bg: '#ecf5ff' },
-  { label: '文档', value: overview.value?.doc_count ?? 0, icon: Document, color: '#529b2e', bg: '#f0faeb' },
-  { label: '切片', value: overview.value?.chunk_count ?? 0, icon: Grid, color: '#b8860b', bg: '#fdf7e6' },
-  { label: '已完成文档', value: overview.value?.ready_count ?? 0, icon: CircleCheck, color: '#67c23a', bg: '#f0faeb' },
+  { label: '知识库', value: overview.value?.kb_count ?? 0, icon: Folder, color: 'var(--el-color-primary)', bg: 'var(--el-color-primary-light-9)' },
+  { label: '文档', value: overview.value?.doc_count ?? 0, icon: Document, color: 'var(--el-color-success)', bg: '#f0faeb' },
+  { label: '切片', value: overview.value?.chunk_count ?? 0, icon: Grid, color: 'var(--el-color-warning)', bg: '#fdf7e6' },
+  { label: '已完成文档', value: overview.value?.ready_count ?? 0, icon: CircleCheck, color: 'var(--el-color-success)', bg: '#f0faeb' },
 ])
 
 function stripExt(name: string): string {
@@ -159,18 +159,18 @@ onMounted(refresh)
 .panel-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .panel-head .panel-title { margin-bottom: 0; }
-.link { font-size: 13px; color: #b8860b; }
+.link { font-size: 13px; color: var(--el-color-warning); }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .status-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .status-item { border: 1px solid #eef1f6; border-radius: 10px; padding: 12px; text-align: center; }
 .status-num { font-size: 24px; font-weight: 600; }
-.emerald { color: #529b2e; } .amber { color: #b8860b; } .rose { color: #f56c6c; }
+.emerald { color: var(--el-color-success); } .amber { color: var(--el-color-warning); } .rose { color: var(--el-color-danger); }
 .dept-list { display: flex; flex-direction: column; gap: 8px; }
 .dept-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
 .dept-track { height: 6px; border-radius: 999px; background: #f2f5f9; overflow: hidden; }
-.dept-fill { height: 100%; border-radius: 999px; background: #409eff; }
-.doc-name { font-size: 13px; color: #303133; }
+.dept-fill { height: 100%; border-radius: 999px; background: var(--el-color-primary); }
+.doc-name { font-size: 13px; color: var(--el-text-color-primary); }
 .kind { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 12px; font-weight: 600; }
 .k-pdf { color: #c45656; background: #fdf0f0; } .k-md { color: #7a5bd6; background: #f2eefc; }
-.k-docx { color: #337ecc; background: #eef4fd; } .k-txt { color: #909399; background: #f4f5f7; }
+.k-docx { color: #337ecc; background: #eef4fd; } .k-txt { color: var(--el-text-color-secondary); background: #f4f5f7; }
 </style>

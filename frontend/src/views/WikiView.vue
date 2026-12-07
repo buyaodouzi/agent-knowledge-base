@@ -1,4 +1,4 @@
-<!-- WikiView.vue —— Wiki 知识库：知识页目录 + 详情（对接后端，随文档导入自动编译）。 -->
+﻿<!-- WikiView.vue —— Wiki 知识库：知识页目录 + 详情（对接后端，随文档导入自动编译）。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -81,9 +81,9 @@ const activeCat = ref('全部')
 const categories = ['全部', '概念', '系统', '手册', '策略']
 
 const stats = computed(() => [
-  { label: '知识页', value: pages.value.length, icon: Reading, color: '#409eff', bg: '#ecf5ff' },
-  { label: '来源引用', value: pages.value.reduce((s, p) => s + p.source_count, 0), icon: Link, color: '#529b2e', bg: '#f0faeb' },
-  { label: '部门', value: new Set(pages.value.map((p) => p.department).filter(Boolean)).size, icon: Folder, color: '#b8860b', bg: '#fdf7e6' },
+  { label: '知识页', value: pages.value.length, icon: Reading, color: 'var(--el-color-primary)', bg: 'var(--el-color-primary-light-9)' },
+  { label: '来源引用', value: pages.value.reduce((s, p) => s + p.source_count, 0), icon: Link, color: 'var(--el-color-success)', bg: '#f0faeb' },
+  { label: '部门', value: new Set(pages.value.map((p) => p.department).filter(Boolean)).size, icon: Folder, color: 'var(--el-color-warning)', bg: '#fdf7e6' },
 ])
 
 const filteredPages = computed(() =>
@@ -142,20 +142,20 @@ onMounted(loadPages)
 .dir-search { margin-bottom: 10px; }
 .cat-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
 .cat-tab { padding: 3px 10px; border-radius: 6px; font-size: 13px; color: var(--el-text-color-regular); cursor: pointer; }
-.cat-tab.active { background: #ecf5ff; color: #409eff; font-weight: 500; }
+.cat-tab.active { background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 500; }
 .dir-head { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .dir-list { display: flex; flex-direction: column; gap: 4px; max-height: 520px; overflow-y: auto; }
 .dir-item { padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; }
 .dir-item:hover { background: #f7f9fc; }
-.dir-item.active { background: #ecf5ff; border-color: #c6e2ff; }
-.dir-title { font-size: 13px; color: #303133; }
+.dir-item.active { background: var(--el-color-primary-light-9); border-color: #c6e2ff; }
+.dir-title { font-size: 13px; color: var(--el-text-color-primary); }
 .dir-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
 .detail-head { margin-bottom: 12px; }
 .detail-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .detail-title { margin: 0; font-size: 18px; font-weight: 600; }
 .detail-sub { margin: 6px 0 0; font-size: 13px; color: var(--el-text-color-secondary); }
 .section-title { font-size: 14px; font-weight: 600; margin: 14px 0 8px; }
-.key-points { margin: 0; padding-left: 18px; color: #303133; font-size: 13px; line-height: 1.8; }
-.content-box { white-space: pre-wrap; max-height: 360px; overflow-y: auto; background: #f8fafc; border-radius: 8px; padding: 12px; font-size: 13px; line-height: 1.7; color: #606266; }
+.key-points { margin: 0; padding-left: 18px; color: var(--el-text-color-primary); font-size: 13px; line-height: 1.8; }
+.content-box { white-space: pre-wrap; max-height: 360px; overflow-y: auto; background: #f8fafc; border-radius: 8px; padding: 12px; font-size: 13px; line-height: 1.7; color: var(--el-text-color-regular); }
 </style>
