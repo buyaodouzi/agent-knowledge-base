@@ -77,9 +77,13 @@ import {
   FolderOpened,
   Lock,
   MagicStick,
+  Memo,
+  Monitor,
+  Odometer,
   Reading,
   Share,
   Tools,
+  TrendCharts,
   User,
 } from '@element-plus/icons-vue'
 
@@ -120,6 +124,16 @@ const menuItems: MenuItem[] = [
   { label: 'Agent 管理', path: '/agents', icon: Avatar },
   { label: '多 Agent 编排', path: '/orchestrations', icon: Share },
   { label: '额度管理', path: '/quota', icon: Coin },
+  {
+    label: '监控中心',
+    icon: Monitor,
+    children: [
+      { label: '监控总览', path: '/monitoring', icon: Odometer },
+      { label: '链路追踪', path: '/monitoring/traces', icon: Share },
+      { label: '日志查询', path: '/monitoring/logs', icon: Memo },
+      { label: '指标监控', path: '/monitoring/metrics', icon: TrendCharts },
+    ],
+  },
 ]
 
 const route = useRoute()

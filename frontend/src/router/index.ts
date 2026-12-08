@@ -93,6 +93,30 @@ const routes = [
     component: () => import('@/views/QuotaManageView.vue'),
     meta: { title: '额度管理' },
   },
+  {
+    path: '/monitoring',
+    name: 'monitoring',
+    component: () => import('@/views/MonitoringOverviewView.vue'),
+    meta: { title: '监控总览' },
+  },
+  {
+    path: '/monitoring/traces',
+    name: 'monitoring-traces',
+    component: () => import('@/views/TraceListView.vue'),
+    meta: { title: '链路追踪' },
+  },
+  {
+    path: '/monitoring/logs',
+    name: 'monitoring-logs',
+    component: () => import('@/views/LogQueryView.vue'),
+    meta: { title: '日志查询' },
+  },
+  {
+    path: '/monitoring/metrics',
+    name: 'monitoring-metrics',
+    component: () => import('@/views/MetricsView.vue'),
+    meta: { title: '指标监控' },
+  },
 ]
 
 const router = createRouter({

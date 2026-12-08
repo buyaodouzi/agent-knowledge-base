@@ -49,6 +49,8 @@ from app.models.role import Role
 from app.models.role_permission import RolePermission
 from app.models.skill import Skill
 from app.models.system_config import SystemConfig
+from app.models.trace_log import TraceLog
+from app.models.trace_span import TraceSpan
 from app.models.mcp import Mcp
 from app.models.user_credential import UserCredential
 from app.models.user_info import UserInfo
@@ -109,6 +111,9 @@ __all__ = [
     "UserModel",
     "UserQuota",
     "SystemConfig",
+    # 监控中心
+    "TraceSpan",
+    "TraceLog",
     # 多 Agent 编排
     "AgentOrchestration",
     "OrchestrationMember",
