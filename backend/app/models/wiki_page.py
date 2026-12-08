@@ -28,6 +28,12 @@ class WikiPage(Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False, comment="知识页标题")
     summary: Mapped[str | None] = mapped_column(String(512), comment="一句话简介")
+    generated_by: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        server_default=text("'rule'"),
+        comment="生成方式：rule规则拼接 / llm大模型编译",
+    )
     page_type: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default=text("'概念'"), comment="页面类型：概念/系统/手册/策略"
     )

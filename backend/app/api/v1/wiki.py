@@ -23,6 +23,7 @@ class WikiPageOut(BaseModel):
     summary: str | None
     page_type: str
     department: str | None
+    generated_by: str = "rule"
     source_count: int
     key_points: list | None = None
     created_at: datetime

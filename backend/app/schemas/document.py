@@ -24,9 +24,12 @@ class DocumentOut(BaseModel):
 
 
 class DocumentMetadataSubmit(BaseModel):
-    """「数据处理」阶段提交的元数据。"""
+    """「数据处理」阶段提交的元数据。
 
-    summary: str
+    summary 可为空：留空时由「LLM 自动编译 Wiki」在索引完成阶段生成简介。
+    """
+
+    summary: str = ""
     department: str
     permission_level: str
 
