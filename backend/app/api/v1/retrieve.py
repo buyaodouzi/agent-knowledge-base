@@ -1,4 +1,10 @@
-"""app/api/v1/retrieve.py —— RAG 检索接口：query → 召回（dense/sparse/hybrid）→ 重排序 → 返回切片与引用。"""
+"""app/api/v1/retrieve.py —— RAG 检索接口：query → 增强 → 召回（dense/sparse/hybrid + GraphRAG）→ 重排序 → 返回切片与引用。
+
+检索增强（均可配置开关，默认关闭，失败静默回退）：
+- 查询改写（retrieve_query_rewrite）：LLM 改写多路 query 后召回融合；
+- HyDE（retrieve_hyde）：LLM 生成假设文档，用其向量替代 query 向量做 dense 检索；
+- GraphRAG（graph_retrieval_enabled）：图谱实体命中后补充关联文档切片。
+"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
@@ -14,6 +20,8 @@ from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
 from app.rag.rerank import rerank
 from app.rag.vectorstore import get_vector_store
+from app.services.graph_retrieval import retrieve_by_graph
+from app.services.query_rewrite import hyde_document, rewrite_query
 
 router = APIRouter()
 
@@ -43,34 +51,65 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
 
     store = get_vector_store()
 
+    # 0. 查询增强：LLM 查询改写（多路召回）
+    queries = [query]
+    if settings.retrieve_query_rewrite:
+        rewritten = await rewrite_query(db, query)
+        queries = rewritten if rewritten else [query]
+
     # 1. 召回：按配置选 dense / sparse / hybrid（RRF 融合）
-    if settings.retrieve_mode == "sparse":
-        hits = store.search_sparse(encode_sparse(query), top_k=settings.retrieve_top_n)
-    elif settings.retrieve_mode == "dense":
-        embedding = get_embedding()
-        hits = store.search(await embedding.embed_query(query), top_k=settings.retrieve_top_n)
-    else:
-        embedding = get_embedding()
-        query_vector = await embedding.embed_query(query)
-        hits = store.hybrid_search(
-            query_vector,
-            encode_sparse(query),
-            top_k=settings.retrieve_top_n,
-            rrf_k=settings.rrf_k,
-        )
-    if not hits:
+    #    HyDE：用假设文档的向量替代 query 向量做 dense 检索（仅对原始 query 生效）
+    hits: list = []
+    embedding = get_embedding()
+    for qi, q in enumerate(queries):
+        if settings.retrieve_hyde and qi == 0:
+            hyde_text = await hyde_document(db, q)
+            dense_q = hyde_text or q
+        else:
+            dense_q = q
+
+        if settings.retrieve_mode == "sparse":
+            batch = store.search_sparse(encode_sparse(q), top_k=settings.retrieve_top_n)
+        elif settings.retrieve_mode == "dense":
+            batch = store.search(await embedding.embed_query(dense_q), top_k=settings.retrieve_top_n)
+        else:
+            batch = store.hybrid_search(
+                await embedding.embed_query(dense_q),
+                encode_sparse(q),
+                top_k=settings.retrieve_top_n,
+                rrf_k=settings.rrf_k,
+            )
+        hits.extend(batch)
+
+    # 多路召回结果按 id 去重（保留首次出现），并截断
+    seen: set[int] = set()
+    deduped: list = []
+    for h in hits:
+        if h.id in seen:
+            continue
+        seen.add(h.id)
+        deduped.append(h)
+    hits = deduped[: settings.retrieve_top_n * len(queries)]
+
+    # GraphRAG：图谱增强召回（实体命中后补充关联文档切片）
+    graph_chunks: list[dict] = []
+    if settings.graph_retrieval_enabled:
+        graph_chunks = await retrieve_by_graph(db, query, top_k=settings.graph_retrieval_top_k)
+
+    if not hits and not graph_chunks:
         return RetrieveResponse(chunks=[])
 
-    # 2. 重排序精排
+    # 2. 重排序精排（仅对向量/关键词召回结果）
     documents = [(h.payload or {}).get("content", "") for h in hits]
-    reranked = await rerank(query, documents, top_n=payload.top_k)
+    reranked = await rerank(query, documents, top_n=payload.top_k) if documents else []
 
     # 3. 批量查文档名（引用出处）
     doc_ids = {(h.payload or {}).get("document_id") for h in hits}
+    doc_ids |= {g["document_id"] for g in graph_chunks}
     doc_rows = (await db.execute(select(Document).where(Document.id.in_(doc_ids)))).scalars().all()
     doc_names = {d.id: d.name for d in doc_rows}
 
-    # 4. 组装返回
+    # 4. 组装返回（向量精排结果在前，图谱补充切片在后）
     chunks: list[RetrieveChunk] = []
     for r in reranked:
         idx = r["index"]
@@ -87,4 +126,14 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
                 score=round(r["score"], 4),
             )
         )
-    return RetrieveResponse(chunks=chunks)
+    for g in graph_chunks:
+        chunks.append(
+            RetrieveChunk(
+                document_id=g["document_id"],
+                document_name=g["document_name"],
+                chunk_index=g["chunk_index"],
+                content=g["content"],
+                score=0.0,  # 图谱补充结果无向量分数，置 0 与精排结果区分
+            )
+        )
+    return RetrieveResponse(chunks=chunks[: payload.top_k + settings.graph_retrieval_top_k])

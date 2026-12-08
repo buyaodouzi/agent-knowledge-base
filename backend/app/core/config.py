@@ -99,6 +99,14 @@ class Settings(BaseSettings):
     retrieve_mode: str = "hybrid"
     # RRF 融合常数 k（越大排名权重越平滑）
     rrf_k: int = 60
+    # 查询增强：是否启用 LLM 查询改写（多路召回融合）
+    retrieve_query_rewrite: bool = False
+    # 查询增强：是否启用 HyDE 假设文档嵌入（用假设文档向量替代 query 向量做 dense 检索）
+    retrieve_hyde: bool = False
+    # GraphRAG：是否启用图谱增强检索（命中实体后召回关联文档切片）
+    graph_retrieval_enabled: bool = False
+    # GraphRAG：图谱召回命中后返回的最大切片数
+    graph_retrieval_top_k: int = 3
 
     # ---------- 存储 ----------
     storage_dir: str = "../storage"
