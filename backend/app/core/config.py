@@ -91,6 +91,14 @@ class Settings(BaseSettings):
     retrieve_score_threshold: float = 0.3
     chunk_size: int = 500
     chunk_overlap: int = 50
+    # 切片策略：recursive（固定长度递归切分）| semantic（按句向量相似度语义切分）
+    chunk_strategy: str = "semantic"
+    # 语义切分阈值：相邻句余弦相似度低于该值则视为语义边界
+    semantic_threshold: float = 0.5
+    # 混合检索：dense（纯向量）| sparse（纯 BM25 关键词）| hybrid（RRF 融合，默认）
+    retrieve_mode: str = "hybrid"
+    # RRF 融合常数 k（越大排名权重越平滑）
+    rrf_k: int = 60
 
     # ---------- 存储 ----------
     storage_dir: str = "../storage"

@@ -22,9 +22,10 @@ from app.api.deps import get_current_admin_user
 from app.core.config import settings
 from app.db.session import async_session_factory, get_db
 from app.models import Chunk, Document, DocumentProcessJob, KnowledgeBase, UserLogin
+from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
 from app.rag.loader import get_loader
-from app.rag.splitter import split_text
+from app.rag.splitter import split_text, split_text_semantic
 from app.rag.vectorstore import get_vector_store
 from app.services.knowledge_build import compile_wiki_page, extract_graph
 from app.schemas.document import (
@@ -182,11 +183,19 @@ async def _run_index(document_id: int) -> None:
             _set_stage(job, "segment", "running", 55)
             await db.commit()
 
-            chunks = split_text(
-                job.extracted_text or "",
-                chunk_size=settings.chunk_size,
-                chunk_overlap=settings.chunk_overlap,
-            )
+            if settings.chunk_strategy == "semantic":
+                chunks = await split_text_semantic(
+                    job.extracted_text or "",
+                    get_embedding(),
+                    chunk_size=settings.chunk_size,
+                    threshold=settings.semantic_threshold,
+                )
+            else:
+                chunks = split_text(
+                    job.extracted_text or "",
+                    chunk_size=settings.chunk_size,
+                    chunk_overlap=settings.chunk_overlap,
+                )
             chunk_objs = [
                 Chunk(document_id=doc.id, kb_id=doc.kb_id, seq=i, content=c)
                 for i, c in enumerate(chunks)
@@ -208,7 +217,10 @@ async def _run_index(document_id: int) -> None:
                     {"document_id": doc.id, "chunk_index": i, "content": c}
                     for i, c in enumerate(chunks)
                 ]
-                get_vector_store().add([c.id for c in chunk_objs], vectors, payloads)
+                sparse_vectors = [encode_sparse(c) for c in chunks]
+                get_vector_store().add(
+                    [c.id for c in chunk_objs], vectors, payloads, sparse_vectors
+                )
             doc.chunk_count = len(chunks)
             _set_stage(job, "index", "done", STAGE_PROGRESS["index"])
 
@@ -334,14 +346,12 @@ async def submit_metadata(
     if job is not None and job.current_stage != "data":
         raise HTTPException(400, "当前不在数据处理阶段")
 
-    if not payload.summary.strip():
-        raise HTTPException(400, "简介不能为空")
     if not payload.department.strip():
         raise HTTPException(400, "所属部门不能为空")
     if payload.permission_level not in PERMISSION_LEVELS:
         raise HTTPException(400, "权限等级无效（L0~L5）")
 
-    doc.summary = payload.summary.strip()
+    doc.summary = payload.summary.strip() or None
     doc.department = payload.department.strip()
     doc.permission_level = payload.permission_level
     if job is not None:
