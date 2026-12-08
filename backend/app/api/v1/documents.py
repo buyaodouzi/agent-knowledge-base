@@ -25,6 +25,7 @@ from app.models import Chunk, Document, DocumentProcessJob, KnowledgeBase, UserL
 from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
 from app.rag.loader import get_loader
+from app.rag.loader.image_loader import IMAGE_EXTS
 from app.rag.splitter import split_text, split_text_semantic
 from app.rag.vectorstore import get_vector_store
 from app.services.knowledge_build import compile_wiki_page, extract_graph
@@ -37,7 +38,7 @@ from app.schemas.document import (
 
 router = APIRouter()
 
-ALLOWED_EXTS = {"pdf", "docx", "md", "txt"}
+ALLOWED_EXTS = {"pdf", "docx", "md", "txt"} | IMAGE_EXTS
 
 # 流水线阶段（固定顺序）与展示文案 / 里程碑进度
 STAGE_ORDER = ["upload", "parse", "data", "segment", "index", "complete"]

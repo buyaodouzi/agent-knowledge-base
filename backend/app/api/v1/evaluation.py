@@ -1,4 +1,4 @@
-"""app/api/v1/evaluation.py —— 问答质量评估接口：读取最新评估报告与用例明细。"""
+"""app/api/v1/evaluation.py —— 问答质量评估接口：读取最新评估报告 / 触发自动评测。"""
 from __future__ import annotations
 
 from datetime import datetime
@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user
 from app.db.session import get_db
-from app.models import EvalCase, EvalReport, UserLogin
+from app.models import EvalCase, EvalQuestion, EvalReport, UserLogin
+from app.services.eval_runner import run_evaluation
 
 router = APIRouter()
 
@@ -101,4 +102,50 @@ async def latest(
             )
             for c in cases
         ],
+    )
+
+
+class EvalRunIn(BaseModel):
+    question_codes: list[str] | None = None  # 为空跑全题库
+
+
+class EvalRunOut(BaseModel):
+    report_id: int
+    score: float
+    case_total: int
+    case_pass: int
+    full_score_metrics: int
+    pending_diagnosis: int
+    latency_ms: int
+
+
+@router.post("/run", response_model=EvalRunOut)
+async def run(
+    payload: EvalRunIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> EvalRunOut:
+    """触发一轮自动评测：逐题跑真实检索 + 可选 LLM 生成，落库并返回汇总。"""
+    if payload.question_codes is not None and not payload.question_codes:
+        raise HTTPException(400, "question_codes 不能为空列表")
+
+    if payload.question_codes is not None:
+        existing = (
+            await db.execute(
+                select(EvalQuestion.code).where(EvalQuestion.code.in_(payload.question_codes))
+            )
+        ).scalars().all()
+        if len(existing) != len(set(payload.question_codes)):
+            missing = set(payload.question_codes) - set(existing)
+            raise HTTPException(404, f"题目不存在：{', '.join(sorted(missing))}")
+
+    report = await run_evaluation(db, payload.question_codes)
+    return EvalRunOut(
+        report_id=report.id,
+        score=report.score,
+        case_total=report.case_total,
+        case_pass=report.case_pass,
+        full_score_metrics=report.full_score_metrics,
+        pending_diagnosis=report.pending_diagnosis,
+        latency_ms=report.latency_ms,
     )

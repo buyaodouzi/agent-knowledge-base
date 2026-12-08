@@ -24,17 +24,23 @@ async def rerank(query: str, documents: list[str], top_n: int | None = None) -> 
     if top_n is not None:
         payload["parameters"] = {"top_n": top_n}
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            settings.rerank_base_url,
-            headers={"Authorization": f"Bearer {settings.embedding_api_key}"},
-            json=payload,
-        )
-    if resp.status_code != 200:
-        raise RuntimeError(f"Rerank API {resp.status_code}: {resp.text[:300]}")
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(
+                settings.rerank_base_url,
+                headers={"Authorization": f"Bearer {settings.embedding_api_key}"},
+                json=payload,
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Rerank API {resp.status_code}: {resp.text[:300]}")
 
-    results = (resp.json().get("output") or {}).get("results") or []
-    return [
-        {"index": r.get("index", 0), "score": r.get("relevance_score", 0.0)}
-        for r in results
-    ]
+        results = (resp.json().get("output") or {}).get("results") or []
+        return [
+            {"index": r.get("index", 0), "score": r.get("relevance_score", 0.0)}
+            for r in results
+        ]
+    except Exception:  # noqa: BLE001 —— fail-open：重排服务不可用时回退到原始召回顺序
+        order = list(range(len(documents)))
+        if top_n is not None:
+            order = order[:top_n]
+        return [{"index": i, "score": 1.0} for i in order]

@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     retrieve_top_n: int = 20  # 向量召回候选数
     rerank_top_n: int = 5  # 重排序后返回数
 
+    # ---------- 多模态（图片 OCR，qwen-vl-ocr 兼容模式）----------
+    vision_model: str = "qwen-vl-ocr"
+    vision_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    vision_api_key: str = ""  # 为空时回退 embedding_api_key
+
     # ---------- 检索与切片 ----------
     retrieve_top_k: int = 5
     retrieve_score_threshold: float = 0.3
