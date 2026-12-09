@@ -556,6 +556,50 @@ export interface EvalLatest {
 export function getEvaluationLatest() {
   return http.get<EvalLatest>('/evaluation/latest').then((r) => r.data)
 }
+export interface EvalRunResult {
+  report_id: number
+  score: number
+  case_total: number
+  case_pass: number
+  full_score_metrics: number
+  pending_diagnosis: number
+  latency_ms: number
+}
+export function runEvaluation(questionCodes?: string[]) {
+  return http
+    .post<EvalRunResult>('/evaluation/run', questionCodes ? { question_codes: questionCodes } : {})
+    .then((r) => r.data)
+}
+
+// ---------- 检索策略配置 ----------
+export interface RetrieveConfig {
+  retrieve_mode: string
+  retrieve_query_rewrite: boolean
+  retrieve_hyde: boolean
+  graph_retrieval_enabled: boolean
+  graph_retrieval_top_k: number
+  rrf_k: number
+  retrieve_top_n: number
+  retrieve_top_k: number
+  retrieve_score_threshold: number
+  chunk_strategy: string
+  chunk_size: number
+  chunk_overlap: number
+}
+export interface RetrieveConfigPatch {
+  retrieve_mode?: string
+  retrieve_query_rewrite?: boolean
+  retrieve_hyde?: boolean
+  graph_retrieval_enabled?: boolean
+  graph_retrieval_top_k?: number
+  rrf_k?: number
+}
+export function getRetrieveConfig() {
+  return http.get<RetrieveConfig>('/retrieve-config').then((r) => r.data)
+}
+export function updateRetrieveConfig(payload: RetrieveConfigPatch) {
+  return http.put<RetrieveConfig>('/retrieve-config', payload).then((r) => r.data)
+}
 
 // ---------- 多 Agent 编排 ----------
 export interface OrchestrationBrief {

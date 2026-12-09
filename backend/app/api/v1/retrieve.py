@@ -22,6 +22,7 @@ from app.rag.rerank import rerank
 from app.rag.vectorstore import get_vector_store
 from app.services.graph_retrieval import retrieve_by_graph
 from app.services.query_rewrite import hyde_document, rewrite_query
+from app.services.retrieve_config import get_effective_config
 
 router = APIRouter()
 
@@ -50,10 +51,11 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
         return RetrieveResponse(chunks=[])
 
     store = get_vector_store()
+    cfg = await get_effective_config(db)
 
     # 0. 查询增强：LLM 查询改写（多路召回）
     queries = [query]
-    if settings.retrieve_query_rewrite:
+    if cfg["retrieve_query_rewrite"]:
         rewritten = await rewrite_query(db, query)
         queries = rewritten if rewritten else [query]
 
@@ -62,22 +64,22 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
     hits: list = []
     embedding = get_embedding()
     for qi, q in enumerate(queries):
-        if settings.retrieve_hyde and qi == 0:
+        if cfg["retrieve_hyde"] and qi == 0:
             hyde_text = await hyde_document(db, q)
             dense_q = hyde_text or q
         else:
             dense_q = q
 
-        if settings.retrieve_mode == "sparse":
+        if cfg["retrieve_mode"] == "sparse":
             batch = store.search_sparse(encode_sparse(q), top_k=settings.retrieve_top_n)
-        elif settings.retrieve_mode == "dense":
+        elif cfg["retrieve_mode"] == "dense":
             batch = store.search(await embedding.embed_query(dense_q), top_k=settings.retrieve_top_n)
         else:
             batch = store.hybrid_search(
                 await embedding.embed_query(dense_q),
                 encode_sparse(q),
                 top_k=settings.retrieve_top_n,
-                rrf_k=settings.rrf_k,
+                rrf_k=cfg["rrf_k"],
             )
         hits.extend(batch)
 
@@ -93,8 +95,8 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
 
     # GraphRAG：图谱增强召回（实体命中后补充关联文档切片）
     graph_chunks: list[dict] = []
-    if settings.graph_retrieval_enabled:
-        graph_chunks = await retrieve_by_graph(db, query, top_k=settings.graph_retrieval_top_k)
+    if cfg["graph_retrieval_enabled"]:
+        graph_chunks = await retrieve_by_graph(db, query, top_k=cfg["graph_retrieval_top_k"])
 
     if not hits and not graph_chunks:
         return RetrieveResponse(chunks=[])

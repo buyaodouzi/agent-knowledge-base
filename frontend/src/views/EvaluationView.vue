@@ -1,4 +1,4 @@
-﻿<!-- EvaluationView.vue —— 评估与优化（问答质量控制台）：对接 /evaluation/latest。 -->
+<!-- EvaluationView.vue —— 评估与优化（问答质量控制台）：对接 /evaluation/latest。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -9,7 +9,10 @@
         </div>
         <p class="page-desc">可复现题库 · 七维评估器 · 基线回归控制。</p>
       </div>
-      <el-button @click="load" :loading="loading">刷新</el-button>
+      <div class="header-actions">
+        <el-button type="primary" :loading="running" @click="onRun">触发评测</el-button>
+        <el-button @click="load" :loading="loading">刷新</el-button>
+      </div>
     </div>
 
     <el-empty v-if="!latest && !loading" description="暂无评估报告" :image-size="100" />
@@ -121,10 +124,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { getEvaluationLatest, type EvalLatest } from '@/api/admin'
+import { ElMessage } from 'element-plus'
+import { getEvaluationLatest, runEvaluation, type EvalLatest } from '@/api/admin'
 
 const latest = ref<EvalLatest | null>(null)
 const loading = ref(false)
+const running = ref(false)
 const caseVisible = ref(false)
 
 const circumference = 2 * Math.PI * 64
@@ -149,11 +154,27 @@ async function load() {
   }
 }
 
+async function onRun() {
+  running.value = true
+  try {
+    const result = await runEvaluation()
+    ElMessage.success(
+      `评测完成：总分 ${result.score}，通过 ${result.case_pass}/${result.case_total} 题，耗时 ${result.latency_ms}ms`,
+    )
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    running.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
 <style scoped>
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.header-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .title-row { display: flex; align-items: center; gap: 8px; }
 .page-title { margin: 0; }
 .page-desc { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 13px; }
