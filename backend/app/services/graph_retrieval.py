@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+from collections import deque
+
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -109,3 +111,151 @@ async def retrieve_by_graph(db: AsyncSession, query: str, top_k: int) -> list[di
             }
         )
     return result
+
+
+def _bfs_path(
+    adj: dict[str, list[tuple[str, str]]],
+    start: str,
+    goal: str,
+    max_hops: int,
+) -> list[str] | None:
+    """无向邻接表 BFS 找 start→goal 的最短路径（≤ max_hops 条边）。返回节点序列，无路径返回 None。"""
+    if start == goal:
+        return [start]
+    queue: deque = deque([(start, [start])])
+    visited = {start}
+    while queue:
+        node, path = queue.popleft()
+        if len(path) - 1 >= max_hops:
+            continue
+        for nbr, _rel in adj.get(node, []):
+            if nbr == goal:
+                return path + [goal]
+            if nbr not in visited:
+                visited.add(nbr)
+                queue.append((nbr, path + [nbr]))
+    return None
+
+
+def _describe_path(
+    path: list[str],
+    label_by_key: dict[str, str],
+    adj: dict[str, list[tuple[str, str]]],
+    kind: str,
+) -> dict:
+    """把节点路径转成关系描述 {source, target, relation, path, kind, description}。"""
+    labels = [label_by_key.get(k, k) for k in path]
+    relations: list[str] = []
+    for i in range(len(path) - 1):
+        u, v = path[i], path[i + 1]
+        rel = ""
+        for nbr, r in adj.get(u, []):
+            if nbr == v:
+                rel = r
+                break
+        relations.append(rel or "相关")
+    if len(labels) == 2:
+        description = f"{labels[0]} 与 {labels[1]} 的关系：{relations[0]}"
+    else:
+        parts = [labels[0]]
+        for rel, lbl in zip(relations, labels[1:]):
+            parts.append(f"-[{rel}]-> {lbl}")
+        description = " ".join(parts)
+    return {
+        "source": labels[0],
+        "target": labels[-1],
+        "relation": " / ".join(relations),
+        "path": labels,
+        "kind": kind,
+        "description": description,
+    }
+
+
+async def retrieve_relationships(
+    db: AsyncSession,
+    query: str,
+    max_paths: int = 3,
+    max_hops: int = 2,
+) -> list[dict]:
+    """实体关系问答：从图谱中找 query 命中的两个实体之间的关系。
+
+    与 retrieve_by_graph「按实体召回文档切片」互补——本函数回答「A 和 B 什么关系」：
+    1. direct：concept→concept 直接关系边（1 跳）；
+    2. path：concept 多跳路径（≤ max_hops 跳，A -[r1]-> X -[r2]-> B）；
+    3. cooccur：两实体无关系边、但同属一个知识页（page -包含-> A/B），作共现回退。
+
+    fail-open：query 命中实体 <2 / 图为空 / 异常 → []，不阻断向量检索主链路。
+    """
+    q = (query or "").strip()
+    if not q:
+        return []
+
+    # 1. 概念实体匹配（label 子串，与 retrieve_by_graph 同口径）
+    concept_nodes = (
+        await db.execute(select(GraphNode).where(GraphNode.node_key.like("concept:%")))
+    ).scalars().all()
+    matched = [n for n in concept_nodes if n.label and (n.label in q or q in n.label)]
+    if len(matched) < 2:
+        return []
+
+    label_by_key = {n.node_key: n.label for n in concept_nodes}
+
+    # 2. 载入所有触及概念节点的边（concept-concept 关系边 + page-concept 包含边）
+    edges = (
+        await db.execute(
+            select(GraphEdge).where(
+                or_(
+                    GraphEdge.source_key.like("concept:%"),
+                    GraphEdge.target_key.like("concept:%"),
+                )
+            )
+        )
+    ).scalars().all()
+
+    concept_adj: dict[str, list[tuple[str, str]]] = {}  # concept-concept 无向邻接
+    page_by_concept: dict[str, set[str]] = {}  # concept -> 所属 page 集合
+
+    for e in edges:
+        s, t = e.source_key, e.target_key
+        rel = getattr(e, "relation", None) or "相关"
+        if s.startswith("concept:") and t.startswith("concept:"):
+            concept_adj.setdefault(s, []).append((t, rel))
+            concept_adj.setdefault(t, []).append((s, rel))
+        elif s.startswith("page:") and t.startswith("concept:"):
+            page_by_concept.setdefault(t, set()).add(s)
+        elif t.startswith("page:") and s.startswith("concept:"):
+            page_by_concept.setdefault(s, set()).add(t)
+
+    results: list[dict] = []
+    seen_pairs: set[tuple[str, str]] = set()
+
+    for i in range(len(matched)):
+        for j in range(i + 1, len(matched)):
+            a, b = matched[i], matched[j]
+            pair = tuple(sorted((a.node_key, b.node_key)))
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+
+            # 1/2. 概念路径（直接边 1 跳 / 多跳 ≤ max_hops）
+            path = _bfs_path(concept_adj, a.node_key, b.node_key, max_hops)
+            if path:
+                kind = "direct" if len(path) == 2 else "path"
+                results.append(_describe_path(path, label_by_key, concept_adj, kind))
+                continue
+
+            # 3. 共现回退：两实体同属一个知识页
+            common = page_by_concept.get(a.node_key, set()) & page_by_concept.get(b.node_key, set())
+            if common:
+                results.append(
+                    {
+                        "source": a.label,
+                        "target": b.label,
+                        "relation": "同属知识页",
+                        "path": [a.label, b.label],
+                        "kind": "cooccur",
+                        "description": f"{a.label} 与 {b.label} 同属同一知识页（共现，无直接关系边）",
+                    }
+                )
+
+    return results[:max_paths]
