@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections import deque
 
 from sqlalchemy import or_, select
@@ -18,6 +19,71 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Chunk, Document, GraphEdge, GraphNode
 from app.services import llm_client
+
+
+# ---------- 实体归一化 / 别名 ----------
+
+_FULLWIDTH_OFFSET = 0xFEE0
+
+
+def _normalize_entity(s: str) -> str:
+    """实体归一化：全角转半角、折叠空白、统一小写，让匹配对大小写/全半角不敏感。"""
+    if not s:
+        return ""
+    out: list[str] = []
+    for ch in s:
+        code = ord(ch)
+        if code == 0x3000:  # 全角空格 → 半角
+            ch = " "
+        elif 0xFF01 <= code <= 0xFF5E:  # 全角 ASCII 区 → 半角
+            ch = chr(code - _FULLWIDTH_OFFSET)
+        out.append(ch)
+    return re.sub(r"\s+", " ", "".join(out)).strip().lower()
+
+
+# 别名表：常见同义/缩写 → 规范实体名（只作召回增强，可继续扩充）
+_ENTITY_ALIASES: dict[str, str] = {
+    "ai": "人工智能",
+    "artificial intelligence": "人工智能",
+    "llm": "大语言模型",
+    "大模型": "大语言模型",
+    "语言模型": "大语言模型",
+    "ml": "机器学习",
+    "machine learning": "机器学习",
+    "矢量数据库": "向量数据库",
+    "vector database": "向量数据库",
+    "rag": "检索增强生成",
+    "retrieval augmented generation": "检索增强生成",
+    "nlp": "自然语言处理",
+}
+
+
+def _entity_spellings(label: str) -> set[str]:
+    """实体的一组可匹配写法：规范名 + 别名（均规范化）。"""
+    n = _normalize_entity(label)
+    spellings = {n}
+    for alias, canonical in _ENTITY_ALIASES.items():
+        na = _normalize_entity(alias)
+        nc = _normalize_entity(canonical)
+        if n == na:
+            spellings.add(nc)
+        elif n == nc:
+            spellings.add(na)
+    return spellings
+
+
+def _match_entity(query_norm: str, label: str) -> bool:
+    """query（已规范化）是否命中实体。
+
+    方向1：实体任一写法（规范名 + 别名）是 query 的子串；
+    方向2：query 是实体「规范名」的子串——只对规范名生效，别名多为短缩写（ai/ml），
+    若也做这方向，单字母 query 会误配。
+    """
+    for s in _entity_spellings(label):
+        if s and s in query_norm:
+            return True
+    primary = _normalize_entity(label)
+    return bool(primary and query_norm in primary)
 
 
 async def retrieve_by_graph(db: AsyncSession, query: str, top_k: int) -> list[dict]:
@@ -35,14 +101,14 @@ async def retrieve_by_graph(db: AsyncSession, query: str, top_k: int) -> list[di
         return []
 
     q = query.strip()
-    # 1. 概念实体子串匹配：实体 label 是 query 的子串（中文实体名通常整词出现），
-    #    或 query 是实体名的子串。
+    # 1. 概念实体匹配：实体 label（含别名）是 query 的子串，或 query 是实体名的子串。
+    q_norm = _normalize_entity(q)
     rows = (
         await db.execute(
             select(GraphNode).where(GraphNode.node_key.like("concept:%"))
         )
     ).scalars().all()
-    matched = [n for n in rows if n.label and (n.label in q or q in n.label)]
+    matched = [n for n in rows if n.label and _match_entity(q_norm, n.label)]
 
     if not matched:
         return []
@@ -191,11 +257,12 @@ async def retrieve_relationships(
     if not q:
         return []
 
-    # 1. 概念实体匹配（label 子串，与 retrieve_by_graph 同口径）
+    # 1. 概念实体匹配（含别名归一化，与 retrieve_by_graph 同口径）
+    q_norm = _normalize_entity(q)
     concept_nodes = (
         await db.execute(select(GraphNode).where(GraphNode.node_key.like("concept:%")))
     ).scalars().all()
-    matched = [n for n in concept_nodes if n.label and (n.label in q or q in n.label)]
+    matched = [n for n in concept_nodes if n.label and _match_entity(q_norm, n.label)]
     if len(matched) < 2:
         return []
 

@@ -243,3 +243,69 @@ def test_answer_relationships_chat_fails(monkeypatch):
     monkeypatch.setattr(graph_retrieval.llm_client, "chat", _chat)
     rels = [{"source": "A", "target": "B", "relation": "使用", "path": ["A", "B"]}]
     assert asyncio.run(graph_retrieval.answer_relationships(None, "q", rels)) is None
+
+
+# ---------- 实体归一化 / 别名 ----------
+
+
+def test_normalize_entity():
+    assert graph_retrieval._normalize_entity("ＡＩ") == "ai"  # 全角 → 半角 + 小写
+    assert graph_retrieval._normalize_entity("Qdrant") == "qdrant"
+    assert graph_retrieval._normalize_entity("  Qdrant ") == "qdrant"
+    assert graph_retrieval._normalize_entity("ＡＩ　机器学习") == "ai 机器学习"  # 全角空格
+    assert graph_retrieval._normalize_entity("") == ""
+
+
+def test_entity_spellings():
+    # label 是别名 → 展开到规范名
+    assert graph_retrieval._entity_spellings("AI") == {"ai", "人工智能"}
+    # label 是规范名 → 补上该规范名的所有别名
+    assert graph_retrieval._entity_spellings("人工智能") == {
+        "人工智能",
+        "ai",
+        "artificial intelligence",
+    }
+    # 多别名
+    assert graph_retrieval._entity_spellings("向量数据库") == {
+        "向量数据库",
+        "矢量数据库",
+        "vector database",
+    }
+
+
+def test_match_entity():
+    # 别名命中：query 写 AI，命中「人工智能」实体
+    assert graph_retrieval._match_entity("用ai做推荐", "人工智能") is True
+    # 大小写归一
+    assert graph_retrieval._match_entity("qdrant", "Qdrant") is True
+    # 短 query 不应因别名「ai」而误配「人工智能」（方向2只对规范名生效）
+    assert graph_retrieval._match_entity("a", "人工智能") is False
+    assert graph_retrieval._match_entity("数据", "向量数据库") is True  # query 是规范名子串
+
+
+def test_relationships_alias():
+    # query 用英文缩写 AI/ML，仍能命中中文实体并给出关系
+    db = _FakeDB([
+        _Res([
+            _node("concept:人工智能", "人工智能"),
+            _node("concept:机器学习", "机器学习"),
+        ]),
+        _Res([_edge("concept:人工智能", "concept:机器学习", "属于")]),
+    ])
+    out = asyncio.run(graph_retrieval.retrieve_relationships(db, "AI和ML的关系", 3))
+    assert len(out) == 1
+    assert out[0]["source"] == "人工智能"
+    assert out[0]["target"] == "机器学习"
+    assert out[0]["relation"] == "属于"
+    assert out[0]["kind"] == "direct"
+
+
+def test_relationships_fullwidth_normalize():
+    # 全角英文/数字 query 归一化后命中实体
+    db = _FakeDB([
+        _Res([_node("concept:A", "A"), _node("concept:B", "B")]),
+        _Res([_edge("concept:A", "concept:B", "相关")]),
+    ])
+    out = asyncio.run(graph_retrieval.retrieve_relationships(db, "Ａ和Ｂ", 3))
+    assert len(out) == 1
+    assert out[0]["kind"] == "direct"
