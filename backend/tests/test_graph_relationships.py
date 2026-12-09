@@ -191,3 +191,55 @@ def test_relationships_prefer_direct_over_cooccur():
     assert len(out) == 1
     assert out[0]["kind"] == "direct"
     assert out[0]["relation"] == "依赖"
+
+
+# ---------- answer_relationships（关系转自然语言，LLM fail-open） ----------
+
+
+def test_answer_relationships_empty():
+    assert asyncio.run(graph_retrieval.answer_relationships(None, "q", [])) is None
+
+
+def test_answer_relationships_no_cfg(monkeypatch):
+    async def _resolve(db):
+        return None
+
+    monkeypatch.setattr(graph_retrieval.llm_client, "resolve_chat_config", _resolve)
+    rels = [{"source": "A", "target": "B", "relation": "使用", "path": ["A", "B"]}]
+    assert asyncio.run(graph_retrieval.answer_relationships(None, "A和B", rels)) is None
+
+
+def test_answer_relationships_ok(monkeypatch):
+    async def _resolve(db):
+        return {"api_key": "k", "base_url": "http://x"}
+
+    async def _chat(messages, **kwargs):
+        return "向量数据库通过Qdrant实现混合检索"
+
+    monkeypatch.setattr(graph_retrieval.llm_client, "resolve_chat_config", _resolve)
+    monkeypatch.setattr(graph_retrieval.llm_client, "chat", _chat)
+    rels = [
+        {
+            "source": "向量数据库",
+            "target": "Qdrant",
+            "relation": "使用",
+            "path": ["向量数据库", "Qdrant"],
+        }
+    ]
+    out = asyncio.run(
+        graph_retrieval.answer_relationships(None, "向量数据库和Qdrant什么关系", rels)
+    )
+    assert out == "向量数据库通过Qdrant实现混合检索"
+
+
+def test_answer_relationships_chat_fails(monkeypatch):
+    async def _resolve(db):
+        return {"api_key": "k"}
+
+    async def _chat(messages, **kwargs):
+        return None
+
+    monkeypatch.setattr(graph_retrieval.llm_client, "resolve_chat_config", _resolve)
+    monkeypatch.setattr(graph_retrieval.llm_client, "chat", _chat)
+    rels = [{"source": "A", "target": "B", "relation": "使用", "path": ["A", "B"]}]
+    assert asyncio.run(graph_retrieval.answer_relationships(None, "q", rels)) is None

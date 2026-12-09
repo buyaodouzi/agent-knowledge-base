@@ -17,6 +17,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Chunk, Document, GraphEdge, GraphNode
+from app.services import llm_client
 
 
 async def retrieve_by_graph(db: AsyncSession, query: str, top_k: int) -> list[dict]:
@@ -259,3 +260,46 @@ async def retrieve_relationships(
                 )
 
     return results[:max_paths]
+
+
+async def answer_relationships(
+    db: AsyncSession,
+    query: str,
+    relationships: list[dict],
+) -> str | None:
+    """把结构化关系路径转成自然语言答案（LLM）。
+
+    与 retrieve_relationships 返回的结构化 path 互补——本函数把 path 转成一句人话，
+    直接可供下游对话模型引用。fail-open：无关系 / 无 LLM 配置 / LLM 失败 → None，
+    调用方用 relationships 结构化字段兜底。
+
+    prompt 只给关系路径，明确要求「不编造路径外关联」，避免幻觉。
+    """
+    if not relationships:
+        return None
+
+    cfg = await llm_client.resolve_chat_config(db)
+    if cfg is None:
+        return None
+
+    lines = []
+    for r in relationships:
+        src = r.get("source", "")
+        tgt = r.get("target", "")
+        rel = r.get("relation", "相关")
+        path = " -> ".join(r.get("path") or [src, tgt])
+        lines.append(f"- {src} 与 {tgt}：{rel}（{path}）")
+
+    prompt = (
+        "你是知识图谱问答助手。用户询问两个实体之间的关系，"
+        "下面是从知识图谱中检索到的关系路径。请用一句自然的中文回答它们之间的关系，"
+        "只依据给定路径作答，不要编造路径中不存在的关联，不要输出多余解释。\n\n"
+        f"用户问题：{query}\n\n"
+        "关系路径：\n" + "\n".join(lines)
+    )
+    return await llm_client.chat(
+        [{"role": "user", "content": prompt}],
+        cfg=cfg,
+        temperature=0.1,
+        max_tokens=200,
+    )

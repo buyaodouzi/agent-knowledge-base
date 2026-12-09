@@ -20,7 +20,7 @@ from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
 from app.rag.rerank import rerank
 from app.rag.vectorstore import get_vector_store
-from app.services.graph_retrieval import retrieve_by_graph, retrieve_relationships
+from app.services.graph_retrieval import answer_relationships, retrieve_by_graph, retrieve_relationships
 from app.services.query_rewrite import hyde_document, rewrite_query
 from app.services.retrieve_config import get_effective_config
 
@@ -52,6 +52,7 @@ class Relationship(BaseModel):
 class RetrieveResponse(BaseModel):
     chunks: list[RetrieveChunk]
     relationships: list[Relationship] = []
+    relationship_answer: str | None = None
 
 
 @router.post("", response_model=RetrieveResponse)
@@ -106,9 +107,11 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
     # GraphRAG：图谱增强召回（实体命中后补充关联文档切片）+ 实体关系问答
     graph_chunks: list[dict] = []
     relationships: list[dict] = []
+    relationship_answer: str | None = None
     if cfg["graph_retrieval_enabled"]:
         graph_chunks = await retrieve_by_graph(db, query, top_k=cfg["graph_retrieval_top_k"])
         relationships = await retrieve_relationships(db, query)
+        relationship_answer = await answer_relationships(db, query, relationships)
 
     if not hits and not graph_chunks:
         return RetrieveResponse(chunks=[])
@@ -171,4 +174,5 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
     return RetrieveResponse(
         chunks=chunks[: payload.top_k + settings.graph_retrieval_top_k],
         relationships=relationships,
+        relationship_answer=relationship_answer,
     )
