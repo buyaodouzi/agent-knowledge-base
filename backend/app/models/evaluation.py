@@ -47,6 +47,7 @@ class EvalReport(Base):
     answer_faithful: Mapped[float] = mapped_column(Float, nullable=False, default=100, comment="忠于证据")
     no_answer_honest: Mapped[float] = mapped_column(Float, nullable=False, default=100, comment="诚实拒答")
     input_robust: Mapped[float] = mapped_column(Float, nullable=False, default=100, comment="异常稳健")
+    relationship_hit: Mapped[float] = mapped_column(Float, nullable=False, default=100, comment="关系命中")
     case_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="评测题总数")
     case_pass: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="全项通过题数")
     full_score_metrics: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="满分指标数")

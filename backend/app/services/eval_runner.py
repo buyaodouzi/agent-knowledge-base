@@ -25,11 +25,11 @@ from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
 from app.rag.rerank import rerank
 from app.rag.vectorstore import get_vector_store
-from app.services.graph_retrieval import retrieve_by_graph
+from app.services.graph_retrieval import retrieve_by_graph, retrieve_relationships
 from app.services.llm_client import chat, resolve_chat_config
 from app.services.query_rewrite import hyde_document, rewrite_query
 
-# 7 维指标（与 evaluation.py 的 METRIC_DEFS 顺序一致）
+# 8 维指标（与 evaluation.py 的 METRIC_DEFS 顺序一致）
 METRIC_CODES = [
     "answer_completed",
     "retrieval_hit",
@@ -38,6 +38,7 @@ METRIC_CODES = [
     "answer_faithful",
     "no_answer_honest",
     "input_robust",
+    "relationship_hit",
 ]
 
 
@@ -52,8 +53,16 @@ def _contains(haystack: str | None, *needles: str | None) -> bool:
     return False
 
 
-async def _retrieve_with_db(db: AsyncSession, query: str, top_k: int) -> tuple[list[str], list[str]]:
-    """带 db 的检索：复用 retrieve.py 的增强组件（rewrite/hyde/graph 需要 db），并补查文档名。"""
+def _is_relationship_question(question: str | None) -> bool:
+    """是否关系型问题（题面含「关系」→ 期望图谱召回实体关系路径）。"""
+    return bool(question and "关系" in question)
+
+
+async def _retrieve_with_db(db: AsyncSession, query: str, top_k: int) -> tuple[list[str], list[str], list[dict]]:
+    """带 db 的检索：复用 retrieve.py 的增强组件（rewrite/hyde/graph 需要 db），并补查文档名。
+
+    返回 (names, contents, relationships)：relationships 为图谱关系路径（关系型问题评测用）。
+    """
     store = get_vector_store()
     embedding = get_embedding()
 
@@ -93,8 +102,10 @@ async def _retrieve_with_db(db: AsyncSession, query: str, top_k: int) -> tuple[l
     hits = deduped[: settings.retrieve_top_n * len(queries)]
 
     graph_chunks: list[dict] = []
+    relationships: list[dict] = []
     if settings.graph_retrieval_enabled:
         graph_chunks = await retrieve_by_graph(db, query, top_k=settings.graph_retrieval_top_k)
+        relationships = await retrieve_relationships(db, query)
 
     documents = [(h.payload or {}).get("content", "") for h in hits]
     reranked = await rerank(query, documents, top_n=top_k) if documents else []
@@ -113,7 +124,7 @@ async def _retrieve_with_db(db: AsyncSession, query: str, top_k: int) -> tuple[l
     if doc_ids:
         rows = (await db.execute(select(Document).where(Document.id.in_(doc_ids)))).scalars().all()
         names = [d.name for d in rows]
-    return names, contents
+    return names, contents, relationships
 
 
 def _score_question(
@@ -124,8 +135,9 @@ def _score_question(
     contents: list[str],
     answer: str | None,
     llm_available: bool,
+    relationships: list[dict] | None = None,
 ) -> tuple[dict[str, float], bool, str | None]:
-    """按一道题的真实结果算 7 维得分，返回 (指标分, 是否通过, 命中页名)。"""
+    """按一道题的真实结果算 8 维得分，返回 (指标分, 是否通过, 命中页名)。"""
     hit_page = next((n for n in names if _contains(n, expected_page, expected_topic)), None)
     # 内容命中：检索到的切片正文覆盖了期望页面/主题（比文档名更可靠的证据）
     content_hit = any(_contains(c, expected_page, expected_topic) for c in contents)
@@ -181,6 +193,9 @@ def _score_question(
     # 7. 异常稳健：由调用方在异常时置 0，正常流程默认 100
     input_robust = 100.0
 
+    # 8. 关系命中：关系型问题（题面含「关系」）需图谱召回关系路径；非关系型 N/A 不扣分
+    relationship_hit = 100.0 if (relationships or not _is_relationship_question(question)) else 0.0
+
     scores = {
         "answer_completed": answer_completed,
         "retrieval_hit": retrieval_hit,
@@ -189,6 +204,7 @@ def _score_question(
         "answer_faithful": answer_faithful,
         "no_answer_honest": no_answer_honest,
         "input_robust": input_robust,
+        "relationship_hit": relationship_hit,
     }
     # 通过标准：检索命中且证据覆盖非 0（核心 RAG 能力达标）
     passed = retrieval_hit >= 100 and evidence_coverage > 0
@@ -219,7 +235,7 @@ async def run_evaluation(
     for q in questions:
         answer: str | None = None
         try:
-            names, contents = await _retrieve_with_db(db, q.question, top_k=settings.retrieve_top_k)
+            names, contents, relationships = await _retrieve_with_db(db, q.question, top_k=settings.retrieve_top_k)
             if llm_available:
                 context = "\n\n".join(contents[: settings.retrieve_top_k])
                 answer = await chat(
@@ -235,7 +251,7 @@ async def run_evaluation(
                     max_tokens=512,
                 )
             scores, passed, hit_page = _score_question(
-                q.question, q.expected_page, q.expected_topic, names, contents, answer, llm_available
+                q.question, q.expected_page, q.expected_topic, names, contents, answer, llm_available, relationships
             )
         except Exception:  # noqa: BLE001 —— 单题失败不中断整场
             scores = {k: 0.0 for k in METRIC_CODES}
@@ -265,6 +281,7 @@ async def run_evaluation(
         answer_faithful=agg["answer_faithful"],
         no_answer_honest=agg["no_answer_honest"],
         input_robust=agg["input_robust"],
+        relationship_hit=agg["relationship_hit"],
         case_total=case_total,
         case_pass=case_pass,
         full_score_metrics=full_score_metrics,

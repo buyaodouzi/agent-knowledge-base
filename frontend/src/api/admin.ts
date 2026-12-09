@@ -526,6 +526,36 @@ export function getKnowledgeGraph() {
   return http.get<GraphData>('/knowledge-graph').then((r) => r.data)
 }
 
+// ---------- 检索问答 ----------
+export interface RetrieveChunk {
+  document_id: number
+  document_name: string
+  chunk_index: number
+  content: string
+  score: number
+}
+export interface RelationshipEvidence {
+  document_id: number
+  document_name: string
+}
+export interface Relationship {
+  source: string
+  target: string
+  relation: string
+  path: string[]
+  kind: string
+  description: string
+  evidence: RelationshipEvidence[]
+}
+export interface RetrieveResponse {
+  chunks: RetrieveChunk[]
+  relationships: Relationship[]
+  relationship_answer: string | null
+}
+export function retrieveQuery(query: string, topK = 5) {
+  return http.post<RetrieveResponse>('/retrieve', { query, top_k: topK }).then((r) => r.data)
+}
+
 // ---------- 评估与优化 ----------
 export interface EvalMetric {
   code: string

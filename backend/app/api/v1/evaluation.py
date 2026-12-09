@@ -23,6 +23,7 @@ METRIC_DEFS = [
     ("answer_faithful", "忠于证据", "答案陈述与引用证据是否一致"),
     ("no_answer_honest", "诚实拒答", "证据不足时是否明确拒答"),
     ("input_robust", "异常稳健", "异常输入下是否稳定"),
+    ("relationship_hit", "关系命中", "关系型问题是否召回实体关系路径"),
 ]
 
 

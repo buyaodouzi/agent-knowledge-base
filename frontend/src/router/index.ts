@@ -64,6 +64,12 @@ const routes = [
     meta: { title: '评估与优化' },
   },
   {
+    path: '/retrieve-query',
+    name: 'retrieve-query',
+    component: () => import('@/views/RetrieveQueryView.vue'),
+    meta: { title: '检索问答' },
+  },
+  {
     path: '/retrieve-config',
     name: 'retrieve-config',
     component: () => import('@/views/RetrieveConfigView.vue'),

@@ -122,3 +122,57 @@ def test_score_evidence_coverage_ratio():
         llm_available=True,
     )
     assert scores["evidence_coverage"] == 50.0  # 2 条中 1 条命中
+
+
+def test_score_relationship_hit():
+    """关系型问题 + 召回关系路径 → 关系命中 100。"""
+    scores, _, _ = _score_question(
+        question="向量数据库和 Qdrant 是什么关系？",
+        expected_page=None,
+        expected_topic=None,
+        names=[],
+        contents=[],
+        answer="向量数据库使用 Qdrant。",
+        llm_available=True,
+        relationships=[
+            {
+                "source": "向量数据库",
+                "target": "Qdrant",
+                "relation": "使用",
+                "path": ["向量数据库", "Qdrant"],
+                "kind": "direct",
+                "description": "",
+                "evidence": [],
+            }
+        ],
+    )
+    assert scores["relationship_hit"] == 100.0
+
+
+def test_score_relationship_miss():
+    """关系型问题 + 无关系路径 → 关系命中 0。"""
+    scores, _, _ = _score_question(
+        question="向量数据库和 Qdrant 是什么关系？",
+        expected_page=None,
+        expected_topic=None,
+        names=[],
+        contents=[],
+        answer="抱歉，未找到。",
+        llm_available=True,
+        relationships=[],
+    )
+    assert scores["relationship_hit"] == 0.0
+
+
+def test_score_non_relationship_na():
+    """非关系型问题 → 关系命中 N/A 不扣分（100）。"""
+    scores, _, _ = _score_question(
+        question="接口鉴权由哪一层完成？",
+        expected_page="接口安全与鉴权",
+        expected_topic="鉴权",
+        names=["接口安全与鉴权.md"],
+        contents=["接口安全与鉴权"],
+        answer="网关层。",
+        llm_available=True,
+    )
+    assert scores["relationship_hit"] == 100.0

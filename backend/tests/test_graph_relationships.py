@@ -110,6 +110,26 @@ def test_describe_multihop():
     assert "r1" in out["description"] and "r2" in out["description"]
 
 
+def test_describe_reverse_direction():
+    # 反向遍历（edge_dir 标 reverse）→ 关系文本加「（反向）」，避免「A 使用 B」误说成「B 使用 A」
+    path = ["concept:B", "concept:A"]
+    labels = {"concept:A": "向量数据库", "concept:B": "Qdrant"}
+    adj = {"concept:B": [("concept:A", "使用")]}
+    edge_dir = {("concept:B", "concept:A"): "reverse"}
+    out = graph_retrieval._describe_path(path, labels, adj, "direct", edge_dir)
+    assert out["relation"] == "使用（反向）"
+    assert out["description"] == "Qdrant 与 向量数据库 的关系：使用（反向）"
+
+
+def test_describe_forward_direction_unmarked():
+    # 正向遍历（无 edge_dir 或标 forward）→ 不加「（反向）」
+    path = ["concept:A", "concept:B"]
+    labels = {"concept:A": "向量数据库", "concept:B": "Qdrant"}
+    adj = {"concept:A": [("concept:B", "使用")]}
+    out = graph_retrieval._describe_path(path, labels, adj, "direct")
+    assert out["relation"] == "使用"
+
+
 # ---------- retrieve_relationships 集成 ----------
 
 
@@ -246,6 +266,42 @@ def test_relationships_no_evidence_when_edge_has_no_doc():
     out = asyncio.run(graph_retrieval.retrieve_relationships(db, "A和B", 3))
     assert len(out) == 1
     assert out[0]["evidence"] == []
+
+
+def test_relationships_reverse_direction():
+    # 关系边 A→B「使用」（有向）；命中顺序 B 在前 → 路径 B→A 反向遍历 → 标「（反向）」
+    db = _FakeDB([
+        _Res([_node("concept:B", "B"), _node("concept:A", "A")]),
+        _Res([_edge("concept:A", "concept:B", "使用")]),
+    ])
+    out = asyncio.run(graph_retrieval.retrieve_relationships(db, "B和A", 3))
+    assert len(out) == 1
+    assert out[0]["source"] == "B"
+    assert out[0]["target"] == "A"
+    assert out[0]["relation"] == "使用（反向）"
+
+
+def test_relationships_weighting_direct_before_cooccur():
+    # 路径加权：direct 关系排在 cooccur 之前（即使 cooccur 的实体对先被匹配）
+    db = _FakeDB([
+        _Res([
+            _node("concept:A", "A"),
+            _node("concept:B", "B"),
+            _node("concept:C", "C"),
+        ]),
+        _Res([
+            _edge("concept:A", "concept:C", "依赖"),
+            _edge("page:1", "concept:A", "包含"),
+            _edge("page:1", "concept:B", "包含"),
+        ]),
+        _Res([_doc(1, "向量库.md")]),
+    ])
+    out = asyncio.run(graph_retrieval.retrieve_relationships(db, "A B C", 5))
+    assert len(out) == 2
+    assert out[0]["kind"] == "direct"
+    assert out[0]["relation"] == "依赖"
+    assert out[1]["kind"] == "cooccur"
+    assert out[1]["relation"] == "同属知识页"
 
 
 # ---------- answer_relationships（关系转自然语言，LLM fail-open） ----------

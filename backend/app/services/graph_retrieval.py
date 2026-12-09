@@ -209,8 +209,13 @@ def _describe_path(
     label_by_key: dict[str, str],
     adj: dict[str, list[tuple[str, str]]],
     kind: str,
+    edge_dir: dict[tuple[str, str], str] | None = None,
 ) -> dict:
-    """把节点路径转成关系描述 {source, target, relation, path, kind, description}。"""
+    """把节点路径转成关系描述 {source, target, relation, path, kind, description}。
+
+    edge_dir 记录每条无向边被遍历的方向（forward/reverse）：反向遍历时关系语义在文本
+    后标注「（反向）」，避免把「A 使用 B」误说成「B 使用 A」。
+    """
     labels = [label_by_key.get(k, k) for k in path]
     relations: list[str] = []
     for i in range(len(path) - 1):
@@ -220,7 +225,10 @@ def _describe_path(
             if nbr == v:
                 rel = r
                 break
-        relations.append(rel or "相关")
+        rel = rel or "相关"
+        if edge_dir and edge_dir.get((u, v)) == "reverse":
+            rel = f"{rel}（反向）"
+        relations.append(rel)
     if len(labels) == 2:
         description = f"{labels[0]} 与 {labels[1]} 的关系：{relations[0]}"
     else:
@@ -283,6 +291,7 @@ async def retrieve_relationships(
     concept_adj: dict[str, list[tuple[str, str]]] = {}  # concept-concept 无向邻接
     page_by_concept: dict[str, set[str]] = {}  # concept -> 所属 page 集合
     edge_doc: dict[tuple[str, str], int | None] = {}  # 无向边 -> 证据文档 ID
+    edge_dir: dict[tuple[str, str], str] = {}  # 无向边 -> 遍历方向 forward/reverse
 
     for e in edges:
         s, t = e.source_key, e.target_key
@@ -293,6 +302,8 @@ async def retrieve_relationships(
             concept_adj.setdefault(t, []).append((s, rel))
             edge_doc[(s, t)] = doc_id
             edge_doc[(t, s)] = doc_id
+            edge_dir[(s, t)] = "forward"
+            edge_dir[(t, s)] = "reverse"
         elif s.startswith("page:") and t.startswith("concept:"):
             page_by_concept.setdefault(t, set()).add(s)
         elif t.startswith("page:") and s.startswith("concept:"):
@@ -319,7 +330,7 @@ async def retrieve_relationships(
                     d = edge_doc.get((path[k], path[k + 1]))
                     if d:
                         ev.add(d)
-                results.append(_describe_path(path, label_by_key, concept_adj, kind))
+                results.append(_describe_path(path, label_by_key, concept_adj, kind, edge_dir))
                 evidence_ids.append(ev)
                 continue
 
@@ -360,6 +371,16 @@ async def retrieve_relationships(
             {"document_id": d, "document_name": doc_names.get(d, "")}
             for d in sorted(ev)
         ]
+
+    # 路径加权：direct > path > cooccur；同级内路径越短 / 证据越多越靠前
+    _kind_order = {"direct": 0, "path": 1, "cooccur": 2}
+    results.sort(
+        key=lambda r: (
+            _kind_order.get(r.get("kind"), 3),
+            len(r.get("path") or []),
+            -len(r.get("evidence") or []),
+        )
+    )
 
     return results[:max_paths]
 
