@@ -26,7 +26,7 @@ from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
 from app.rag.loader import get_loader
 from app.rag.loader.image_loader import IMAGE_EXTS
-from app.rag.splitter import split_text, split_text_semantic
+from app.rag.splitter import group_children_into_parents, split_text, split_text_semantic
 from app.rag.vectorstore import get_vector_store
 from app.services.knowledge_build import compile_wiki_page, extract_graph
 from app.schemas.document import (
@@ -185,52 +185,83 @@ async def _run_index(document_id: int) -> None:
             await db.commit()
 
             if settings.chunk_strategy == "semantic":
-                chunks = await split_text_semantic(
+                child_chunks = await split_text_semantic(
                     job.extracted_text or "",
                     get_embedding(),
                     chunk_size=settings.chunk_size,
                     threshold=settings.semantic_threshold,
                 )
             else:
-                chunks = split_text(
+                child_chunks = split_text(
                     job.extracted_text or "",
                     chunk_size=settings.chunk_size,
                     chunk_overlap=settings.chunk_overlap,
                 )
-            chunk_objs = [
-                Chunk(document_id=doc.id, kb_id=doc.kb_id, seq=i, content=c)
-                for i, c in enumerate(chunks)
+
+            # 父文档检索：先落父块（parent，不索引），小块用 parent_id 指向父块。
+            # 父块 = 相邻 k 个小块合并；关闭开关或空文档时无父块，小块 parent_id 为 NULL。
+            k = max(1, settings.parent_chunk_children)
+            parent_contents = (
+                group_children_into_parents(child_chunks, k)
+                if settings.parent_chunk_enabled
+                else []
+            )
+            parent_objs = [
+                Chunk(
+                    document_id=doc.id,
+                    kb_id=doc.kb_id,
+                    seq=pi,
+                    content=c,
+                    chunk_type="parent",
+                )
+                for pi, c in enumerate(parent_contents)
             ]
-            db.add_all(chunk_objs)
+            if parent_objs:
+                db.add_all(parent_objs)
+                await db.flush()  # 拿到父块 id，供小块回填 parent_id
+
+            child_objs = [
+                Chunk(
+                    document_id=doc.id,
+                    kb_id=doc.kb_id,
+                    seq=i,
+                    content=c,
+                    chunk_type="child",
+                    parent_id=(
+                        parent_objs[i // k].id if parent_objs else None
+                    ),
+                )
+                for i, c in enumerate(child_chunks)
+            ]
+            db.add_all(child_objs)
+            await db.flush()  # 拿到小块 id，供向量库 point id 使用
+            child_ids = [c.id for c in child_objs]
             await db.commit()
-            for c in chunk_objs:
-                await db.refresh(c)
             _set_stage(job, "segment", "done", STAGE_PROGRESS["segment"])
             await db.commit()
 
             _set_stage(job, "index", "running", 70)
             await db.commit()
-            if chunks:
+            if child_chunks:
                 vectors = await get_embedding().embed_batch(
-                    chunks, batch_size=settings.embedding_batch_size
+                    child_chunks, batch_size=settings.embedding_batch_size
                 )
                 payloads = [
                     {"document_id": doc.id, "chunk_index": i, "content": c}
-                    for i, c in enumerate(chunks)
+                    for i, c in enumerate(child_chunks)
                 ]
-                sparse_vectors = [encode_sparse(c) for c in chunks]
+                sparse_vectors = [encode_sparse(c) for c in child_chunks]
                 get_vector_store().add(
-                    [c.id for c in chunk_objs], vectors, payloads, sparse_vectors
+                    child_ids, vectors, payloads, sparse_vectors
                 )
-            doc.chunk_count = len(chunks)
+            doc.chunk_count = len(child_chunks)
             _set_stage(job, "index", "done", STAGE_PROGRESS["index"])
 
             _set_stage(job, "complete", "done", STAGE_PROGRESS["complete"])
             doc.status = "ready"
-            # 编译 Wiki 知识页 + 规则抽取图谱（幂等）
-            chunks_text = [c.content for c in chunk_objs]
-            await compile_wiki_page(db, doc, chunks_text)
-            await extract_graph(db, doc, chunks_text)
+            # 编译 Wiki 知识页 + 规则抽取图谱（幂等）：只用小块文本，父块是冗余不参与
+            await compile_wiki_page(db, doc, child_chunks)
+            await extract_graph(db, doc, child_chunks)
             await db.commit()
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"

@@ -80,11 +80,11 @@ async def retrieve_by_graph(db: AsyncSession, query: str, top_k: int) -> list[di
     if not doc_ids:
         return []
 
-    # 3. 取关联文档的切片（每文档 seq 顺序取 top_k）
+    # 3. 取关联文档的切片（每文档 seq 顺序取 top_k；只取 child 小块，父块是冗余上下文不直接返回）
     chunks = (
         await db.execute(
             select(Chunk)
-            .where(Chunk.document_id.in_(doc_ids))
+            .where(Chunk.document_id.in_(doc_ids), Chunk.chunk_type == "child")
             .order_by(Chunk.document_id, Chunk.seq)
         )
     ).scalars().all()

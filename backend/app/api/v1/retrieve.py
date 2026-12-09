@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_admin_user
 from app.core.config import settings
 from app.db.session import get_db
-from app.models import Document, UserLogin
+from app.models import Chunk, Document, UserLogin
 from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
 from app.rag.rerank import rerank
@@ -111,20 +111,38 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
     doc_rows = (await db.execute(select(Document).where(Document.id.in_(doc_ids)))).scalars().all()
     doc_names = {d.id: d.name for d in doc_rows}
 
+    # 3.5 父文档检索：命中小块 → 回填父块内容（保留完整上下文；旧数据 parent_id 为空则回退小块）
+    content_by_child: dict[int, str] = {}
+    if settings.parent_chunk_enabled and hits:
+        child_rows = (
+            await db.execute(select(Chunk).where(Chunk.id.in_({h.id for h in hits})))
+        ).scalars().all()
+        parent_ids = {c.parent_id for c in child_rows if c.parent_id}
+        parent_content: dict[int, str] = {}
+        if parent_ids:
+            parent_rows = (
+                await db.execute(select(Chunk).where(Chunk.id.in_(parent_ids)))
+            ).scalars().all()
+            parent_content = {p.id: p.content for p in parent_rows}
+        content_by_child = {
+            c.id: parent_content.get(c.parent_id) or c.content for c in child_rows
+        }
+
     # 4. 组装返回（向量精排结果在前，图谱补充切片在后）
     chunks: list[RetrieveChunk] = []
     for r in reranked:
         idx = r["index"]
         if idx >= len(hits):
             continue
-        p = hits[idx].payload or {}
+        h = hits[idx]
+        p = h.payload or {}
         doc_id = p.get("document_id")
         chunks.append(
             RetrieveChunk(
                 document_id=doc_id,
                 document_name=doc_names.get(doc_id, ""),
                 chunk_index=p.get("chunk_index", 0),
-                content=p.get("content", ""),
+                content=content_by_child.get(h.id, p.get("content", "")),
                 score=round(r["score"], 4),
             )
         )

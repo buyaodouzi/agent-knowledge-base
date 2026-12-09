@@ -80,7 +80,11 @@ async def overview(
         )
     ).scalar() or 0
     doc_count = (await db.execute(select(func.count()).select_from(Document))).scalar() or 0
-    chunk_count = (await db.execute(select(func.count()).select_from(Chunk))).scalar() or 0
+    chunk_count = (
+        await db.execute(
+            select(func.count()).select_from(Chunk).where(Chunk.chunk_type == "child")
+        )
+    ).scalar() or 0
 
     status_rows = (
         await db.execute(select(Document.status, func.count()).group_by(Document.status))

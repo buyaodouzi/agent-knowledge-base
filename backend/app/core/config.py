@@ -115,6 +115,10 @@ class Settings(BaseSettings):
     graph_retrieval_enabled: bool = False
     # GraphRAG：图谱召回命中后返回的最大切片数
     graph_retrieval_top_k: int = 3
+    # 父文档检索（Parent Document Retriever）：小块索引、父块回填完整上下文
+    parent_chunk_enabled: bool = True
+    # 父文档检索：每 N 个相邻小块合并成一个父块
+    parent_chunk_children: int = 4
 
     # ---------- 存储 ----------
     storage_dir: str = "../storage"
