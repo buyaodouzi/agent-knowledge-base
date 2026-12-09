@@ -60,6 +60,11 @@ class GraphEdge(Base):
     source_key: Mapped[str] = mapped_column(String(128), nullable=False, comment="起点节点键")
     target_key: Mapped[str] = mapped_column(String(128), nullable=False, comment="终点节点键")
     relation: Mapped[str | None] = mapped_column(String(64), comment="关系语义，如 包含/来源于")
+    document_id: Mapped[int | None] = mapped_column(
+        BIGINT(unsigned=True),
+        ForeignKey("document.id", ondelete="CASCADE"),
+        comment="证据溯源：该关系边由哪个文档抽取而来（concept 关系边/包含边）",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), comment="创建时间"
     )

@@ -282,19 +282,24 @@ async def retrieve_relationships(
 
     concept_adj: dict[str, list[tuple[str, str]]] = {}  # concept-concept 无向邻接
     page_by_concept: dict[str, set[str]] = {}  # concept -> 所属 page 集合
+    edge_doc: dict[tuple[str, str], int | None] = {}  # 无向边 -> 证据文档 ID
 
     for e in edges:
         s, t = e.source_key, e.target_key
         rel = getattr(e, "relation", None) or "相关"
+        doc_id = getattr(e, "document_id", None)
         if s.startswith("concept:") and t.startswith("concept:"):
             concept_adj.setdefault(s, []).append((t, rel))
             concept_adj.setdefault(t, []).append((s, rel))
+            edge_doc[(s, t)] = doc_id
+            edge_doc[(t, s)] = doc_id
         elif s.startswith("page:") and t.startswith("concept:"):
             page_by_concept.setdefault(t, set()).add(s)
         elif t.startswith("page:") and s.startswith("concept:"):
             page_by_concept.setdefault(s, set()).add(t)
 
     results: list[dict] = []
+    evidence_ids: list[set[int]] = []
     seen_pairs: set[tuple[str, str]] = set()
 
     for i in range(len(matched)):
@@ -309,12 +314,25 @@ async def retrieve_relationships(
             path = _bfs_path(concept_adj, a.node_key, b.node_key, max_hops)
             if path:
                 kind = "direct" if len(path) == 2 else "path"
+                ev: set[int] = set()
+                for k in range(len(path) - 1):
+                    d = edge_doc.get((path[k], path[k + 1]))
+                    if d:
+                        ev.add(d)
                 results.append(_describe_path(path, label_by_key, concept_adj, kind))
+                evidence_ids.append(ev)
                 continue
 
-            # 3. 共现回退：两实体同属一个知识页
+            # 3. 共现回退：两实体同属一个知识页（证据 = 该知识页来源文档）
             common = page_by_concept.get(a.node_key, set()) & page_by_concept.get(b.node_key, set())
             if common:
+                ev = set()
+                for p in common:
+                    if p.startswith("page:"):
+                        try:
+                            ev.add(int(p.split(":", 1)[1]))
+                        except ValueError:
+                            pass
                 results.append(
                     {
                         "source": a.label,
@@ -325,6 +343,23 @@ async def retrieve_relationships(
                         "description": f"{a.label} 与 {b.label} 同属同一知识页（共现，无直接关系边）",
                     }
                 )
+                evidence_ids.append(ev)
+
+    # 证据溯源：一次性查证据文档名，逐条挂到关系结果
+    all_ev: set[int] = set()
+    for ev in evidence_ids:
+        all_ev |= ev
+    doc_names: dict[int, str] = {}
+    if all_ev:
+        rows = (
+            await db.execute(select(Document).where(Document.id.in_(all_ev)))
+        ).scalars().all()
+        doc_names = {d.id: d.name for d in rows}
+    for r, ev in zip(results, evidence_ids):
+        r["evidence"] = [
+            {"document_id": d, "document_name": doc_names.get(d, "")}
+            for d in sorted(ev)
+        ]
 
     return results[:max_paths]
 
@@ -355,12 +390,19 @@ async def answer_relationships(
         tgt = r.get("target", "")
         rel = r.get("relation", "相关")
         path = " -> ".join(r.get("path") or [src, tgt])
-        lines.append(f"- {src} 与 {tgt}：{rel}（{path}）")
+        ev = r.get("evidence") or []
+        ev_str = "、".join(e.get("document_name", "") for e in ev if e.get("document_name"))
+        line = f"- {src} 与 {tgt}：{rel}（{path}）"
+        if ev_str:
+            line += f"；证据来源：{ev_str}"
+        lines.append(line)
 
     prompt = (
         "你是知识图谱问答助手。用户询问两个实体之间的关系，"
-        "下面是从知识图谱中检索到的关系路径。请用一句自然的中文回答它们之间的关系，"
-        "只依据给定路径作答，不要编造路径中不存在的关联，不要输出多余解释。\n\n"
+        "下面是从知识图谱中检索到的关系路径及证据来源文档。"
+        "请用一句自然的中文回答它们之间的关系，"
+        "只依据给定路径作答，不要编造路径中不存在的关联；"
+        "若提供了证据来源，可在回答末尾用「（来源：xxx）」注明，不要输出多余解释。\n\n"
         f"用户问题：{query}\n\n"
         "关系路径：\n" + "\n".join(lines)
     )

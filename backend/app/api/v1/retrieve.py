@@ -40,6 +40,11 @@ class RetrieveChunk(BaseModel):
     score: float
 
 
+class RelationshipEvidence(BaseModel):
+    document_id: int
+    document_name: str = ""
+
+
 class Relationship(BaseModel):
     source: str
     target: str
@@ -47,6 +52,7 @@ class Relationship(BaseModel):
     path: list[str]
     kind: str  # direct=直接关系边 / path=多跳路径 / cooccur=同知识页共现
     description: str = ""
+    evidence: list[RelationshipEvidence] = []
 
 
 class RetrieveResponse(BaseModel):

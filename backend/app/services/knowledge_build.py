@@ -181,7 +181,13 @@ async def _ensure_node(
     )
 
 
-async def _ensure_edge(db: AsyncSession, source_key: str, target_key: str, relation: str) -> None:
+async def _ensure_edge(
+    db: AsyncSession,
+    source_key: str,
+    target_key: str,
+    relation: str,
+    document_id: int | None = None,
+) -> None:
     existing = (
         await db.execute(
             select(GraphEdge).where(
@@ -192,8 +198,16 @@ async def _ensure_edge(db: AsyncSession, source_key: str, target_key: str, relat
     ).scalar_one_or_none()
     if existing is not None:
         existing.relation = relation
+        existing.document_id = document_id
         return
-    db.add(GraphEdge(source_key=source_key, target_key=target_key, relation=relation))
+    db.add(
+        GraphEdge(
+            source_key=source_key,
+            target_key=target_key,
+            relation=relation,
+            document_id=document_id,
+        )
+    )
 
 
 async def _extract_graph_rule(db: AsyncSession, doc: Document) -> None:
@@ -208,8 +222,8 @@ async def _extract_graph_rule(db: AsyncSession, doc: Document) -> None:
     await _ensure_node(db, page_key, title, "knowledge_page", dept, doc.id)
     await _ensure_node(db, source_key, title, "doc_source", dept, doc.id)
 
-    await _ensure_edge(db, topic_key, page_key, "包含")
-    await _ensure_edge(db, page_key, source_key, "来源于")
+    await _ensure_edge(db, topic_key, page_key, "包含", doc.id)
+    await _ensure_edge(db, page_key, source_key, "来源于", doc.id)
 
 
 async def _extract_graph_llm(db: AsyncSession, doc: Document, chunks: list[str]) -> bool:
@@ -242,9 +256,9 @@ async def _extract_graph_llm(db: AsyncSession, doc: Document, chunks: list[str])
 
     # 建立 page → 实体的「包含」关系，保证实体挂在知识页下
     for node_key in set(name_to_key.values()):
-        await _ensure_edge(db, page_key, node_key, "包含")
+        await _ensure_edge(db, page_key, node_key, "包含", doc.id)
 
-    # 落关系边
+    # 落关系边（证据溯源：标注来源文档）
     if isinstance(relations, list):
         for r in relations:
             if not isinstance(r, dict):
@@ -253,7 +267,7 @@ async def _extract_graph_llm(db: AsyncSession, doc: Document, chunks: list[str])
             tgt = name_to_key.get(str(r.get("target") or "").strip())
             rel = str(r.get("relation") or "").strip() or "相关"
             if src and tgt and src != tgt:
-                await _ensure_edge(db, src, tgt, rel)
+                await _ensure_edge(db, src, tgt, rel, doc.id)
 
     return True
 

@@ -34,8 +34,14 @@ def _node(key, label):
     return SimpleNamespace(node_key=key, label=label)
 
 
-def _edge(src, tgt, rel="相关"):
-    return SimpleNamespace(source_key=src, target_key=tgt, relation=rel)
+def _edge(src, tgt, rel="相关", document_id=None):
+    return SimpleNamespace(
+        source_key=src, target_key=tgt, relation=rel, document_id=document_id
+    )
+
+
+def _doc(id, name):
+    return SimpleNamespace(id=id, name=name)
 
 
 # ---------- _bfs_path 纯函数 ----------
@@ -157,7 +163,7 @@ def test_relationships_path():
 
 
 def test_relationships_cooccur():
-    # A、B 无关系边，但同属 page:1 → 共现回退
+    # A、B 无关系边，但同属 page:1 → 共现回退（证据 = page:1 的来源文档）
     db = _FakeDB([
         _Res([
             _node("concept:A", "A"),
@@ -167,11 +173,13 @@ def test_relationships_cooccur():
             _edge("page:1", "concept:A", "包含"),
             _edge("page:1", "concept:B", "包含"),
         ]),
+        _Res([_doc(1, "向量库.md")]),
     ])
     out = asyncio.run(graph_retrieval.retrieve_relationships(db, "A和B", 3))
     assert len(out) == 1
     assert out[0]["kind"] == "cooccur"
     assert out[0]["relation"] == "同属知识页"
+    assert out[0]["evidence"] == [{"document_id": 1, "document_name": "向量库.md"}]
 
 
 def test_relationships_prefer_direct_over_cooccur():
@@ -191,6 +199,53 @@ def test_relationships_prefer_direct_over_cooccur():
     assert len(out) == 1
     assert out[0]["kind"] == "direct"
     assert out[0]["relation"] == "依赖"
+
+
+def test_relationships_direct_evidence():
+    # 关系边带 document_id → evidence 溯源到来源文档
+    db = _FakeDB([
+        _Res([_node("concept:A", "A"), _node("concept:B", "B")]),
+        _Res([_edge("concept:A", "concept:B", "使用", document_id=7)]),
+        _Res([_doc(7, "架构.md")]),
+    ])
+    out = asyncio.run(graph_retrieval.retrieve_relationships(db, "A和B", 3))
+    assert len(out) == 1
+    assert out[0]["kind"] == "direct"
+    assert out[0]["evidence"] == [{"document_id": 7, "document_name": "架构.md"}]
+
+
+def test_relationships_path_evidence():
+    # 多跳路径：各边来自不同文档 → evidence 聚合去重排序
+    db = _FakeDB([
+        _Res([
+            _node("concept:A", "A"),
+            _node("concept:X", "X"),
+            _node("concept:B", "B"),
+        ]),
+        _Res([
+            _edge("concept:A", "concept:X", "r1", document_id=7),
+            _edge("concept:X", "concept:B", "r2", document_id=8),
+        ]),
+        _Res([_doc(7, "a.md"), _doc(8, "b.md")]),
+    ])
+    out = asyncio.run(graph_retrieval.retrieve_relationships(db, "A和B", 3))
+    assert len(out) == 1
+    assert out[0]["kind"] == "path"
+    assert out[0]["evidence"] == [
+        {"document_id": 7, "document_name": "a.md"},
+        {"document_id": 8, "document_name": "b.md"},
+    ]
+
+
+def test_relationships_no_evidence_when_edge_has_no_doc():
+    # 旧边（无 document_id）→ evidence 为空，且不触发 Document 查询（仅 2 次 execute）
+    db = _FakeDB([
+        _Res([_node("concept:A", "A"), _node("concept:B", "B")]),
+        _Res([_edge("concept:A", "concept:B", "相关")]),
+    ])
+    out = asyncio.run(graph_retrieval.retrieve_relationships(db, "A和B", 3))
+    assert len(out) == 1
+    assert out[0]["evidence"] == []
 
 
 # ---------- answer_relationships（关系转自然语言，LLM fail-open） ----------
