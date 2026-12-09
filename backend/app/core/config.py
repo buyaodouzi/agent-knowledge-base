@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from pydantic import computed_field
+from pydantic import computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # app/core/config.py -> 上溯三级是 backend 目录，再上一级是项目根目录
@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24  # 默认 24 小时
     service_api_key: str = ""  # 服务间调用密钥（AI Platform 转发时携带）
+    # 危险操作（Skill/MCP 等）的固定用户名白名单：除了 sys_admin 角色外，
+    # 额外放行的「固定用户」口径（如某个专属运维账号）。
+    privileged_usernames: list[str] = []
 
     # ---------- MySQL ----------
     mysql_host: str = "127.0.0.1"
@@ -141,6 +144,17 @@ class Settings(BaseSettings):
     def is_dev(self) -> bool:
         """是否开发环境，用于决定是否放开调试开关（如 SQL 回显、错误堆栈）。"""
         return self.app_env.lower() in {"dev", "local", "development"}
+
+    @model_validator(mode="after")
+    def _validate_prod_secrets(self) -> "Settings":
+        """生产环境强制校验 JWT 密钥非默认值，防止弱密钥上线（可伪造任意管理员 token）。"""
+        if self.is_dev:
+            return self
+        if self.jwt_secret in {"", "change-me-in-production"}:
+            raise ValueError(
+                "生产环境禁止使用默认 JWT 密钥，请在 .env 中配置 JWT_SECRET"
+            )
+        return self
 
 
 @lru_cache

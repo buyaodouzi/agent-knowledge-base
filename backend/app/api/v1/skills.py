@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user, require_permission
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import Skill, UserLogin
@@ -173,7 +173,7 @@ async def create_skill(
     entrypoint: str = Form("run"),
     smoke_test: str | None = Form(None),
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_4")),
 ) -> SkillOut:
     name = name.strip()
     if not name:
@@ -195,6 +195,8 @@ async def create_skill(
         raise HTTPException(400, "冒烟测试不能为空")
 
     content = await file.read()
+    if len(content) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"文件超过大小限制（{settings.max_upload_mb}MB）")
 
     # 1. 先建记录拿 id
     skill = Skill(
@@ -241,7 +243,7 @@ async def create_skill(
 async def publish_skill(
     skill_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_4")),
 ) -> SkillOut:
     skill = await db.get(Skill, skill_id)
     if skill is None:
@@ -284,7 +286,7 @@ async def publish_skill(
 async def uninstall_skill(
     skill_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_4")),
 ) -> SkillOut:
     skill = await db.get(Skill, skill_id)
     if skill is None:
@@ -298,7 +300,7 @@ async def uninstall_skill(
 async def delete_skill(
     skill_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_4")),
 ) -> None:
     skill = await db.get(Skill, skill_id)
     if skill is None:
@@ -317,7 +319,7 @@ async def invoke_skill(
     skill_id: int,
     payload: SkillInvokeRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_4")),
 ) -> SkillInvokeResponse:
     """在子进程里执行 code 型 skill 的入口文件，回传 stdout。"""
     skill = await db.get(Skill, skill_id)

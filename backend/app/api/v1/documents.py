@@ -288,6 +288,8 @@ async def upload_document(
     upload_dir.mkdir(parents=True, exist_ok=True)
     file_path = upload_dir / f"{doc.id}.{ext}"
     content = await file.read()
+    if len(content) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"文件超过大小限制（{settings.max_upload_mb}MB）")
     file_path.write_bytes(content)
     doc.size = len(content)
     doc.storage_path = f"uploads/{doc.id}.{ext}"

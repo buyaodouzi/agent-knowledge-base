@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import ast
+import ipaddress
 import json
 import operator as _op
 import re
+import socket
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,7 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user, require_admin
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import AgentTool, UserLogin
@@ -57,6 +60,54 @@ def _substitute(template: str | None, args: dict) -> str:
     if not template:
         return ""
     return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: str(args.get(m.group(1), "")), template)
+
+
+# ---- SSRF 防护 ----
+_SSRF_BLOCKED = "目标地址为内网/本机/云元数据地址，已阻止（SSRF 防护）"
+
+
+def _check_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> None:
+    """拒绝回环/私网/链路本地/保留/组播地址（云元数据 169.254.169.254 属链路本地）。"""
+    if (
+        ip.is_loopback
+        or ip.is_private
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+    ):
+        raise HTTPException(400, _SSRF_BLOCKED)
+
+
+def _validate_url(url: str) -> None:
+    """SSRF 防护：仅允许公网 http/https 地址，拒绝内网/本机/云元数据目标。
+
+    注意：相对地址（以 / 开头）由调用方在调用本函数前拦截并转内部调用，
+    不会进入此校验（内部自调用是合法且被允许的）。
+    """
+    try:
+        parsed = urlparse(url)
+    except ValueError as exc:
+        raise HTTPException(400, f"URL 非法：{exc}") from exc
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(400, "仅支持 http/https 协议")
+    host = parsed.hostname
+    if not host:
+        raise HTTPException(400, "URL 缺少主机名")
+
+    # 云元数据：常见 hostname 形式 + 直连 IP 形式
+    if host in {"169.254.169.254", "metadata.google.internal"}:
+        raise HTTPException(400, _SSRF_BLOCKED)
+
+    try:
+        _check_ip(ipaddress.ip_address(host))  # host 是 IP 字面量
+    except ValueError:
+        # 域名：解析后逐个校验（避免 DNS 重绑定之外的直连内网域名）
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except socket.gaierror as exc:
+            raise HTTPException(400, f"域名解析失败：{exc}") from exc
+        for info in infos:
+            _check_ip(ipaddress.ip_address(info[4][0]))
 
 
 # ---- Schema ----
@@ -131,7 +182,7 @@ async def list_tools(
 async def create_tool(
     payload: ToolIn,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_admin),
 ) -> ToolOut:
     if (
         await db.execute(select(AgentTool).where(AgentTool.code == payload.code))
@@ -149,7 +200,7 @@ async def update_tool(
     tool_id: int,
     payload: ToolIn,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_admin),
 ) -> ToolOut:
     t = await db.get(AgentTool, tool_id)
     if t is None:
@@ -165,7 +216,7 @@ async def update_tool(
 async def delete_tool(
     tool_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_admin),
 ) -> dict:
     t = await db.get(AgentTool, tool_id)
     if t is None:
@@ -204,6 +255,9 @@ async def _execute_tool(t: AgentTool, args: dict) -> str:
         # 内部调用自身接口时注入服务间密钥，通过鉴权
         if settings.service_api_key:
             headers.setdefault("Authorization", f"Bearer {settings.service_api_key}")
+    else:
+        # 绝对地址（用户配置的外部 URL）走 SSRF 校验，阻止内网/元数据访问
+        _validate_url(url)
     method = (t.method or "GET").upper()
     json_body: dict | None = None
     content: str | None = None

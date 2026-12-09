@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user, require_permission
 from app.core.config import settings
 from app.db.session import get_db
 from app.mcp_runtime import call_tool as runtime_call_tool, close_session, list_tools as runtime_list_tools
@@ -83,7 +83,7 @@ async def list_mcps(
 async def create_mcp(
     payload: McpConfigCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_5")),
 ) -> McpOut:
     name = payload.name.strip()
     if not name:
@@ -119,7 +119,7 @@ async def upload_mcp(
     version: str = Form("1.0.0"),
     description: str | None = Form(None),
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_5")),
 ) -> McpOut:
     name = name.strip()
     if not name:
@@ -128,6 +128,8 @@ async def upload_mcp(
         raise HTTPException(400, "仅支持 .zip 文件")
 
     content = await file.read()
+    if len(content) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"文件超过大小限制（{settings.max_upload_mb}MB）")
 
     mcp = Mcp(
         name=name,
@@ -207,7 +209,7 @@ async def mcp_call(
     mcp_id: int,
     payload: McpCallRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_5")),
 ) -> dict:
     """调用该 MCP 的某个工具，返回文本结果。"""
     mcp = await db.get(Mcp, mcp_id)
@@ -223,7 +225,7 @@ async def mcp_call(
 async def publish_mcp(
     mcp_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_5")),
 ) -> McpOut:
     mcp = await db.get(Mcp, mcp_id)
     if mcp is None:
@@ -237,7 +239,7 @@ async def publish_mcp(
 async def uninstall_mcp(
     mcp_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_5")),
 ) -> McpOut:
     mcp = await db.get(Mcp, mcp_id)
     if mcp is None:
@@ -252,7 +254,7 @@ async def uninstall_mcp(
 async def delete_mcp(
     mcp_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: UserLogin = Depends(get_current_admin_user),
+    current_user: UserLogin = Depends(require_permission("perm_5")),
 ) -> None:
     mcp = await db.get(Mcp, mcp_id)
     if mcp is None:
