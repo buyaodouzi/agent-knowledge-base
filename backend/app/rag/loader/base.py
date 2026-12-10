@@ -11,10 +11,11 @@ from dataclasses import dataclass, field
 
 @dataclass
 class LoadedDocument:
-    """解析结果：纯文本 + 元数据（类型、页数等）。"""
+    """解析结果：纯文本 + 元数据（类型、页数等）+ 分段（逐页/逐段，用于引用溯源）。"""
 
     text: str
     metadata: dict = field(default_factory=dict)
+    segments: list[dict] | None = None  # [{"text": str, "page"?: int, "para"?: int}]
 
 
 class BaseLoader(ABC):

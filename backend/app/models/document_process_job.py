@@ -8,7 +8,7 @@ status=waiting_input 表示暂停等待；用户提交元数据后，后续阶�
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, text
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.mysql import BIGINT, MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -50,6 +50,9 @@ class DocumentProcessJob(Base):
     )
     extracted_text: Mapped[str | None] = mapped_column(
         MEDIUMTEXT, comment="内容解析后的纯文本，供文本分段阶段使用"
+    )
+    extracted_meta: Mapped[dict | None] = mapped_column(
+        JSON, comment="解析出的分段元数据（页/段落），供引用溯源定位到具体页/段"
     )
     error_msg: Mapped[str | None] = mapped_column(String(512), comment="失败原因")
     created_at: Mapped[datetime] = mapped_column(

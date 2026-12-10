@@ -103,6 +103,25 @@ class QdrantStore(BaseVectorStore):
             ),
         )
 
+    def get_vectors(self, ids: list[int]) -> dict[int, list[float]]:
+        """按 point id 批量取回 dense 向量（增量重索引复用未变切片的向量）。"""
+        if not ids:
+            return {}
+        records = self.client.retrieve(
+            collection_name=self.collection,
+            ids=ids,
+            with_payload=False,
+            with_vectors=True,
+        )
+        out: dict[int, list[float]] = {}
+        for r in records:
+            vec = getattr(r, "vector", None)
+            if isinstance(vec, dict):
+                vec = vec.get(DENSE)
+            if isinstance(vec, list) and vec:
+                out[r.id] = vec
+        return out
+
     def search(self, query_vector: list[float], top_k: int = 5) -> list[SearchHit]:
         """纯 dense 向量检索。"""
         result = self.client.query_points(

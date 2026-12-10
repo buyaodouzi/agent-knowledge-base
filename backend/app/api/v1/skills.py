@@ -14,6 +14,7 @@ import asyncio
 import io
 import json
 import os
+import signal
 import sys
 import zipfile
 from pathlib import Path
@@ -31,8 +32,66 @@ from app.schemas.admin import SkillInvokeRequest, SkillInvokeResponse, SkillOut
 router = APIRouter()
 
 ALLOWED_EXT = {"py", "zip"}
-INVOKE_TIMEOUT = 10.0  # 秒，L1 仅做超时隔离，无完整沙箱
+INVOKE_TIMEOUT = 10.0  # 秒，执行超时（配合资源上限 + 输出上限构成沙箱）
 PIP_TIMEOUT = 300.0  # 秒，依赖安装超时（PyPI 偶发慢，放宽）
+
+# 沙箱资源上限（Linux 生效；Windows 无 resource 模块则降级为仅超时 + 输出上限）
+_SKILL_MAX_OUTPUT = 64 * 1024  # 64KB 输出上限，防恶意 skill 打印超大内容撑爆内存
+_SKILL_MAX_MEMORY = 512 * 1024 * 1024  # 512MB 虚拟内存
+_SKILL_MAX_CPU = 15  # 15s CPU 时间（略高于墙钟超时，给正常 skill 留余量）
+_SKILL_MAX_NPROC = 64  # 64 进程，防 fork bomb
+_SKILL_MAX_NOFILE = 256  # 256 文件描述符
+
+try:
+    import resource as _resource
+except ImportError:  # Windows 无 resource 模块
+    _resource = None
+
+
+def _sandbox_preexec() -> None:
+    """子进程 exec 前收紧资源上限（仅 Linux）。
+
+    只调用 resource.setrlimit（异步信号安全、不触发 malloc），
+    配合 subprocess 的 start_new_session 使用，避免与线程竞争死锁。
+    """
+    if _resource is None:
+        return
+    try:
+        _resource.setrlimit(_resource.RLIMIT_AS, (_SKILL_MAX_MEMORY, _SKILL_MAX_MEMORY))
+        _resource.setrlimit(_resource.RLIMIT_CPU, (_SKILL_MAX_CPU, _SKILL_MAX_CPU + 2))
+        _resource.setrlimit(_resource.RLIMIT_NOFILE, (_SKILL_MAX_NOFILE, _SKILL_MAX_NOFILE))
+        _resource.setrlimit(_resource.RLIMIT_NPROC, (_SKILL_MAX_NPROC, _SKILL_MAX_NPROC))
+        _resource.setrlimit(_resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+
+
+async def _read_capped(stream: asyncio.StreamReader | None, cap: int) -> bytes:
+    """受限读取子进程输出：保留前 cap 字节，继续排空剩余避免管道写满阻塞。"""
+    if stream is None:
+        return b""
+    chunks: list[bytes] = []
+    kept = 0
+    while True:
+        chunk = await stream.read(65536)
+        if not chunk:
+            break
+        if kept < cap:
+            chunks.append(chunk[: cap - kept])
+            kept += len(chunk)
+    return b"".join(chunks)
+
+
+def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    """超时后杀整个进程组（start_new_session 使子进程自成 pgid=pid）。"""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
 
 
 def _parse_json_object(raw: str | None, field: str) -> dict | None:
@@ -105,12 +164,19 @@ async def _install_deps(req_file: Path, target_dir: Path) -> tuple[bool, str]:
         "-r", str(req_file), "--target", str(target_dir),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+        preexec_fn=_sandbox_preexec,
     )
     try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=PIP_TIMEOUT)
+        stdout, stderr = await asyncio.wait_for(
+            asyncio.gather(
+                _read_capped(proc.stdout, _SKILL_MAX_OUTPUT * 4),
+                _read_capped(proc.stderr, _SKILL_MAX_OUTPUT * 4),
+            ),
+            timeout=PIP_TIMEOUT,
+        )
     except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
+        _kill_group(proc)
         return False, f"依赖安装超时（>{PIP_TIMEOUT:.0f}s）"
     if proc.returncode != 0:
         return False, stderr.decode(errors="replace")[-500:]
@@ -137,21 +203,35 @@ async def _execute_skill(skill: Skill, params: dict) -> SkillInvokeResponse:
         stderr=asyncio.subprocess.PIPE,
         cwd=str(pkg_dir),
         env=env,
+        start_new_session=True,
+        preexec_fn=_sandbox_preexec,
     )
     try:
+        if proc.stdin is not None:
+            try:
+                proc.stdin.write(json.dumps(params).encode("utf-8"))
+                await proc.stdin.drain()
+            except OSError:
+                pass  # 子进程提前退出，写 stdin 失败则忽略
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
         stdout, stderr = await asyncio.wait_for(
-            proc.communicate(json.dumps(params).encode("utf-8")),
+            asyncio.gather(
+                _read_capped(proc.stdout, _SKILL_MAX_OUTPUT),
+                _read_capped(proc.stderr, _SKILL_MAX_OUTPUT),
+            ),
             timeout=INVOKE_TIMEOUT,
         )
     except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
+        _kill_group(proc)
         return SkillInvokeResponse(ok=False, error=f"执行超时（>{INVOKE_TIMEOUT:.0f}s）")
 
     if proc.returncode != 0:
         return SkillInvokeResponse(ok=False, error=stderr.decode(errors="replace")[:500])
 
-    return SkillInvokeResponse(ok=True, result=stdout.decode("utf-8").strip())
+    return SkillInvokeResponse(ok=True, result=stdout.decode("utf-8", errors="replace").strip())
 
 
 @router.get("", response_model=list[SkillOut])

@@ -38,6 +38,8 @@ class RetrieveChunk(BaseModel):
     chunk_index: int
     content: str
     score: float
+    page: int | None = None  # 引用溯源：命中切片所在页码（PDF）
+    para: int | None = None  # 引用溯源：命中切片所在段落号（docx）
 
 
 class RelationshipEvidence(BaseModel):
@@ -183,6 +185,8 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
                 chunk_index=p.get("chunk_index", 0),
                 content=content_by_child.get(h.id, p.get("content", "")),
                 score=round(r["score"], 4),
+                page=p.get("page"),
+                para=p.get("para"),
             )
         )
     for g in graph_chunks:

@@ -17,6 +17,11 @@ class DocxLoader(BaseLoader):
 
         doc = DocxDocument(path)
         text = "\n\n".join(p.text for p in doc.paragraphs)
+        segments = [
+            {"text": p.text, "para": i + 1}
+            for i, p in enumerate(doc.paragraphs)
+            if (p.text or "").strip()
+        ]
 
         # 遍历包内图片部件（word/media/*）并 OCR，失败静默
         ocr_parts: list[str] = []
@@ -25,6 +30,10 @@ class DocxLoader(BaseLoader):
         try:
             for part in doc.part.package.iter_parts():
                 if not (part.content_type or "").startswith("image/"):
+                    continue
+                # 只取正文图片（/word/media/*），跳过缩略图等元数据图片（docProps/thumbnail.*）
+                pn = str(getattr(part, "partname", "") or "")
+                if not pn.startswith("/word/media/"):
                     continue
                 blob = getattr(part, "blob", b"") or b""
                 if not blob:
@@ -39,6 +48,11 @@ class DocxLoader(BaseLoader):
 
         if ocr_parts:
             text = (text + "\n\n" if text else "") + "\n\n".join(ocr_parts)
+            # 图片文字无段落号，标注来源为图片
+            segments.extend(
+                {"text": ocr_text, "para": None}
+                for ocr_text in ocr_parts
+            )
 
         return LoadedDocument(
             text=text,
@@ -47,4 +61,5 @@ class DocxLoader(BaseLoader):
                 "embedded_images": image_count,
                 "ocr_images": ocr_count,
             },
+            segments=segments,
         )

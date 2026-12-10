@@ -12,10 +12,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user
@@ -70,6 +71,11 @@ def _normalize(text: str) -> str:
         .replace("\r", "\n")
         .strip()
     )
+
+
+def _content_hash(text: str) -> str:
+    """切片内容 SHA-256（增量重索引：内容未变则复用旧向量，跳过重新嵌入）。"""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _set_stage(job: DocumentProcessJob, stage: str, status: str, progress: int) -> None:
@@ -161,6 +167,7 @@ async def _run_parse(document_id: int) -> None:
             path = settings.storage_path / (doc.storage_path or f"uploads/{doc.id}.{doc.ext}")
             loaded = loader.load(str(path))
             job.extracted_text = _normalize(loaded.text)
+            job.extracted_meta = loaded.segments if loaded.segments else None
             _set_stage(job, "parse", "done", STAGE_PROGRESS["parse"])
 
             _set_stage(job, "data", "waiting_input", STAGE_PROGRESS["data"])
@@ -197,6 +204,72 @@ async def _run_index(document_id: int) -> None:
                     chunk_size=settings.chunk_size,
                     chunk_overlap=settings.chunk_overlap,
                 )
+            child_metas: list[dict | None] = [None] * len(child_chunks)
+
+            # 引用溯源：有分段元数据（PDF 页 / docx 段）时逐段切分，
+            # 让每个切片的 meta 记录来源页/段，检索时返回「第 N 页 / 第 N 段」。
+            segments = job.extracted_meta or None
+            if segments:
+                seg_chunks: list[str] = []
+                seg_metas: list[dict | None] = []
+                for seg in segments:
+                    seg_text = _normalize(str(seg.get("text") or ""))
+                    if not seg_text:
+                        continue
+                    if settings.chunk_strategy == "semantic":
+                        sub = await split_text_semantic(
+                            seg_text,
+                            get_embedding(),
+                            chunk_size=settings.chunk_size,
+                            threshold=settings.semantic_threshold,
+                        )
+                    else:
+                        sub = split_text(
+                            seg_text,
+                            chunk_size=settings.chunk_size,
+                            chunk_overlap=settings.chunk_overlap,
+                        )
+                    meta: dict = {}
+                    if seg.get("page") is not None:
+                        meta["page"] = int(seg["page"])
+                    if seg.get("para") is not None:
+                        meta["para"] = int(seg["para"])
+                    for sc in sub:
+                        seg_chunks.append(sc)
+                        seg_metas.append(meta or None)
+                if seg_chunks:
+                    child_chunks = seg_chunks
+                    child_metas = seg_metas
+
+            store = get_vector_store()
+            child_hashes = [_content_hash(c) for c in child_chunks]
+
+            # 增量重索引：先取旧切片（content_hash → 旧 point id），
+            # 内容未变的切片复用旧向量，跳过重新嵌入（省一次嵌入接口调用）。
+            old_rows = (
+                await db.execute(
+                    select(Chunk.id, Chunk.content_hash).where(
+                        Chunk.document_id == doc.id,
+                        Chunk.chunk_type == "child",
+                    )
+                )
+            ).all()
+            old_by_hash = {r.content_hash: r.id for r in old_rows if r.content_hash}
+            reuse_by_hash: dict[str, list[float]] = {}
+            if old_by_hash:
+                old_vectors = store.get_vectors(list(old_by_hash.values()))
+                reuse_by_hash = {
+                    h: old_vectors[cid]
+                    for h, cid in old_by_hash.items()
+                    if cid in old_vectors
+                }
+
+            # 幂等：删掉旧切片（DB 行 + 向量库 point），避免重复入库；
+            # 首次重索引时旧切片 content_hash 为空，无法复用，会全量重新嵌入一次（一次性成本）。
+            if old_rows:
+                await db.execute(delete(Chunk).where(Chunk.document_id == doc.id))
+                store.delete_by_document(doc.id)
+                await db.commit()
 
             # 父文档检索：先落父块（parent，不索引），小块用 parent_id 指向父块。
             # 父块 = 相邻 k 个小块合并；关闭开关或空文档时无父块，小块 parent_id 为 NULL。
@@ -213,6 +286,7 @@ async def _run_index(document_id: int) -> None:
                     seq=pi,
                     content=c,
                     chunk_type="parent",
+                    content_hash=_content_hash(c),
                 )
                 for pi, c in enumerate(parent_contents)
             ]
@@ -230,6 +304,8 @@ async def _run_index(document_id: int) -> None:
                     parent_id=(
                         parent_objs[i // k].id if parent_objs else None
                     ),
+                    content_hash=child_hashes[i],
+                    meta=child_metas[i],
                 )
                 for i, c in enumerate(child_chunks)
             ]
@@ -243,17 +319,36 @@ async def _run_index(document_id: int) -> None:
             _set_stage(job, "index", "running", 70)
             await db.commit()
             if child_chunks:
-                vectors = await get_embedding().embed_batch(
-                    child_chunks, batch_size=settings.embedding_batch_size
-                )
-                payloads = [
-                    {"document_id": doc.id, "chunk_index": i, "content": c}
-                    for i, c in enumerate(child_chunks)
+                # 仅对新增/变更切片调用嵌入接口，未变切片直接复用旧向量
+                new_indices = [
+                    i for i, h in enumerate(child_hashes) if h not in reuse_by_hash
                 ]
-                sparse_vectors = [encode_sparse(c) for c in child_chunks]
-                get_vector_store().add(
-                    child_ids, vectors, payloads, sparse_vectors
+                new_texts = [child_chunks[i] for i in new_indices]
+                new_vectors = (
+                    await get_embedding().embed_batch(
+                        new_texts, batch_size=settings.embedding_batch_size
+                    )
+                    if new_texts
+                    else []
                 )
+                new_vec_by_index = dict(zip(new_indices, new_vectors))
+                vectors = [
+                    reuse_by_hash[h]
+                    if h in reuse_by_hash
+                    else new_vec_by_index[i]
+                    for i, h in enumerate(child_hashes)
+                ]
+                payloads = []
+                for i, c in enumerate(child_chunks):
+                    p = {"document_id": doc.id, "chunk_index": i, "content": c}
+                    m = child_metas[i] or {}
+                    if m.get("page") is not None:
+                        p["page"] = m["page"]
+                    if m.get("para") is not None:
+                        p["para"] = m["para"]
+                    payloads.append(p)
+                sparse_vectors = [encode_sparse(c) for c in child_chunks]
+                store.add(child_ids, vectors, payloads, sparse_vectors)
             doc.chunk_count = len(child_chunks)
             _set_stage(job, "index", "done", STAGE_PROGRESS["index"])
 
@@ -392,6 +487,29 @@ async def submit_metadata(
         _set_stage(job, "data", "running", STAGE_PROGRESS["data"])
     await db.commit()
 
+    asyncio.create_task(_run_index(document_id))
+    return await _to_out(db, doc)
+
+
+@router.post("/{document_id}/reindex", response_model=DocumentOut)
+async def reindex_document(
+    document_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> DocumentOut:
+    """重建索引：幂等 + 增量（内容未变的切片复用旧向量，仅新增/变更切片重新嵌入）。
+
+    用途：切换切片策略/参数后批量重建，或修复索引不一致。
+    """
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.deleted_at is not None:
+        raise HTTPException(404, "文档不存在")
+    job = await _get_job(db, document_id)
+    if job is None or not job.extracted_text:
+        raise HTTPException(400, "文档尚未解析，无法重建索引")
+    doc.status = "pending"
+    _set_stage(job, "segment", "running", 55)
+    await db.commit()
     asyncio.create_task(_run_index(document_id))
     return await _to_out(db, doc)
 

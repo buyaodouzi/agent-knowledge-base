@@ -43,6 +43,11 @@ class PdfLoader(BaseLoader):
             page_blocks.append(block)
 
         text = "\n\n".join(b for b in page_blocks if b)
+        segments = [
+            {"text": b, "page": i + 1}
+            for i, b in enumerate(page_blocks)
+            if b
+        ]
         return LoadedDocument(
             text=text,
             metadata={
@@ -51,4 +56,5 @@ class PdfLoader(BaseLoader):
                 "embedded_images": image_count,
                 "ocr_images": ocr_count,
             },
+            segments=segments,
         )
