@@ -18,7 +18,7 @@ from app.db.session import get_db
 from app.models import Chunk, Document, UserLogin
 from app.rag.bm25 import encode_sparse
 from app.rag.embedding import get_embedding
-from app.rag.rerank import rerank
+from app.rag.rerank import rerank, rerank_llm
 from app.rag.vectorstore import get_vector_store
 from app.services.graph_retrieval import answer_relationships, retrieve_by_graph, retrieve_relationships
 from app.services.query_rewrite import hyde_document, rewrite_query
@@ -137,7 +137,10 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
 
     # 2. 重排序精排（仅对向量/关键词召回结果）
     documents = [(h.payload or {}).get("content", "") for h in hits]
-    reranked = await rerank(query, documents, top_n=payload.top_k) if documents else []
+    if settings.rerank_mode == "llm":
+        reranked = await rerank_llm(db, query, documents, top_n=payload.top_k) if documents else []
+    else:
+        reranked = await rerank(query, documents, top_n=payload.top_k) if documents else []
 
     # 3. 批量查文档名（引用出处）
     doc_ids = {(h.payload or {}).get("document_id") for h in hits}

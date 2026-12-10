@@ -40,7 +40,76 @@ async def rerank(query: str, documents: list[str], top_n: int | None = None) -> 
             for r in results
         ]
     except Exception:  # noqa: BLE001 —— fail-open：重排服务不可用时回退到原始召回顺序
-        order = list(range(len(documents)))
-        if top_n is not None:
-            order = order[:top_n]
-        return [{"index": i, "score": 1.0} for i in order]
+        return _fallback_order(documents, top_n)
+
+
+def _fallback_order(documents: list[str], top_n: int | None) -> list[dict]:
+    """原始召回顺序兜底：重排失败时按召回序返回。"""
+    order = list(range(len(documents)))
+    if top_n is not None:
+        order = order[:top_n]
+    return [{"index": i, "score": 1.0} for i in order]
+
+
+async def rerank_llm(
+    db,
+    query: str,
+    documents: list[str],
+    top_n: int | None = None,
+) -> list[dict]:
+    """LLM-as-reranker：用大模型对候选文档打分精排（交叉编码器 API 的替代/补充）。
+
+    与 qwen3-rerank 相比，LLM 精排更擅长理解抽象/跨语言的查询意图，但更慢更贵，
+    适合在 rerank_mode="llm" 时用于精排少量候选。fail-open：LLM 失败回退原始召回顺序。
+
+    返回 [{index, score}]（按分数降序），结构与 rerank() 一致。
+    """
+    if not documents:
+        return []
+    from app.services import llm_client
+
+    cfg = await llm_client.resolve_chat_config(db)
+    if cfg is None:
+        return _fallback_order(documents, top_n)
+
+    numbered = "\n\n".join(f"[{i}] {doc[:300]}" for i, doc in enumerate(documents))
+    prompt = (
+        "你是检索精排助手。给定用户查询和一组候选文档，请按与查询的相关性从高到低排序，"
+        '并输出 JSON：{"ranking": [文档编号...], "scores": [相关度0~1...]}。'
+        "只输出 JSON，不要任何解释。\n\n"
+        f"查询：{query}\n\n候选文档：\n{numbered}"
+    )
+    result = await llm_client.chat_json(
+        [{"role": "user", "content": prompt}],
+        cfg=cfg,
+        temperature=0.0,
+        max_tokens=1024,
+    )
+    if not isinstance(result, dict):
+        return _fallback_order(documents, top_n)
+
+    ranking = result.get("ranking")
+    if not isinstance(ranking, list):
+        return _fallback_order(documents, top_n)
+
+    scores = result.get("scores")
+    out: list[dict] = []
+    seen: set[int] = set()
+    for rank_pos, idx in enumerate(ranking):
+        if not isinstance(idx, int) or not (0 <= idx < len(documents)) or idx in seen:
+            continue
+        seen.add(idx)
+        # scores 与 ranking 按位置对齐：scores[i] = ranking[i] 的相关度
+        score = 1.0
+        if isinstance(scores, list) and rank_pos < len(scores) and isinstance(scores[rank_pos], (int, float)):
+            score = float(scores[rank_pos])
+        out.append({"index": idx, "score": score})
+    # 未出现在 ranking 里的文档排到末尾
+    for i in range(len(documents)):
+        if i not in seen:
+            out.append({"index": i, "score": 0.0})
+    if not out:
+        return _fallback_order(documents, top_n)
+    if top_n is not None:
+        out = out[:top_n]
+    return out

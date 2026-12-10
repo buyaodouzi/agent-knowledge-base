@@ -1,4 +1,4 @@
-﻿<!-- KnowledgeGraphView.vue —— 知识图谱：对接 /knowledge-graph，真实节点/边 + 聚类画布。 -->
+<!-- KnowledgeGraphView.vue —— 知识图谱：对接 /knowledge-graph，真实节点/边 + 聚类画布。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -63,32 +63,90 @@ const stats = computed(() => [
 
 interface Pos { x: number; y: number; node: GraphNodeItem }
 
-const positions = computed<Map<string, Pos>>(() => {
+// 力导向布局（纯 TS，无第三方依赖）：库仑斥力 + 弹簧引力 + 向心力，
+// 让关联紧密的节点自然聚拢、疏远的节点散开，替代原先按 cluster 分列的固定网格。
+function forceLayout(
+  nodes: GraphNodeItem[],
+  edges: { source_key: string; target_key: string }[],
+  width = 900,
+  height = 520,
+): Map<string, Pos> {
   const m = new Map<string, Pos>()
-  if (!graph.value) return m
-  const byCluster = new Map<string, GraphNodeItem[]>()
-  for (const n of graph.value.nodes) {
-    const c = n.cluster || '未分类'
-    if (!byCluster.has(c)) byCluster.set(c, [])
-    byCluster.get(c)!.push(n)
-  }
-  const keys = [...byCluster.keys()]
-  const colW = 900 / Math.max(keys.length, 1)
-  keys.forEach((k, ci) => {
-    const cx = colW * ci + colW / 2
-    const list = byCluster.get(k)!
-    const topics = list.filter((n) => n.node_type === 'topic')
-    const pages = list.filter((n) => n.node_type === 'knowledge_page')
-    const sources = list.filter((n) => n.node_type === 'doc_source')
-    let ty = 70
-    for (const t of topics) {
-      m.set(t.node_key, { x: cx, y: ty, node: t })
-      ty += 90
-    }
-    pages.forEach((p, i) => m.set(p.node_key, { x: cx - 80, y: 130 + i * 60, node: p }))
-    sources.forEach((s, i) => m.set(s.node_key, { x: cx + 80, y: 130 + i * 60, node: s }))
+  // 环形初始位置（确定性，避免每次渲染抖动）
+  nodes.forEach((n, i) => {
+    const angle = (i / Math.max(nodes.length, 1)) * Math.PI * 2
+    const radius = Math.min(width, height) / 3
+    m.set(n.node_key, {
+      x: width / 2 + Math.cos(angle) * radius,
+      y: height / 2 + Math.sin(angle) * radius,
+      node: n,
+    })
   })
+  if (nodes.length < 2) return m
+
+  const k = Math.sqrt((width * height) / nodes.length) // 理想间距
+  const ITER = 300
+  for (let iter = 0; iter < ITER; iter++) {
+    const t = 1 - iter / ITER // 温度 1 → 0，逐步收敛
+    const disp = new Map<string, { dx: number; dy: number }>()
+    for (const n of nodes) disp.set(n.node_key, { dx: 0, dy: 0 })
+
+    // 库仑斥力：任意两节点互斥
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = m.get(nodes[i].node_key)!
+        const b = m.get(nodes[j].node_key)!
+        let dx = a.x - b.x
+        let dy = a.y - b.y
+        const dist = Math.max(Math.sqrt(dx * dx + dy * dy), 0.01)
+        const force = ((k * k) / dist) * (0.5 + t * 0.5)
+        dx = (dx / dist) * force
+        dy = (dy / dist) * force
+        disp.get(nodes[i].node_key)!.dx += dx
+        disp.get(nodes[i].node_key)!.dy += dy
+        disp.get(nodes[j].node_key)!.dx -= dx
+        disp.get(nodes[j].node_key)!.dy -= dy
+      }
+    }
+    // 弹簧引力：有边相连的节点互吸
+    for (const e of edges) {
+      const a = m.get(e.source_key)
+      const b = m.get(e.target_key)
+      if (!a || !b) continue
+      const dx = a.x - b.x
+      const dy = a.y - b.y
+      const dist = Math.max(Math.sqrt(dx * dx + dy * dy), 0.01)
+      const force = (dist - k) * 0.05
+      disp.get(e.source_key)!.dx -= (dx / dist) * force
+      disp.get(e.source_key)!.dy -= (dy / dist) * force
+      disp.get(e.target_key)!.dx += (dx / dist) * force
+      disp.get(e.target_key)!.dy += (dy / dist) * force
+    }
+    // 向心力：整体拉向画布中心
+    for (const n of nodes) {
+      const p = m.get(n.node_key)!
+      disp.get(n.node_key)!.dx += (width / 2 - p.x) * 0.01
+      disp.get(n.node_key)!.dy += (height / 2 - p.y) * 0.01
+    }
+    // 施加位移（限幅 + 边界夹紧）
+    for (const n of nodes) {
+      const p = m.get(n.node_key)!
+      const d = disp.get(n.node_key)!
+      const len = Math.sqrt(d.dx * d.dx + d.dy * d.dy)
+      const cap = 8 + t * 36
+      const scale = len > cap ? cap / len : 1
+      p.x += d.dx * scale
+      p.y += d.dy * scale
+      p.x = Math.max(30, Math.min(width - 30, p.x))
+      p.y = Math.max(30, Math.min(height - 30, p.y))
+    }
+  }
   return m
+}
+
+const positions = computed<Map<string, Pos>>(() => {
+  if (!graph.value) return new Map()
+  return forceLayout(graph.value.nodes, graph.value.edges)
 })
 
 interface PositionedNode { node_key: string; x: number; y: number; r: number; fill: string; stroke: string; textFill: string; fontSize: number; shortLabel: string }

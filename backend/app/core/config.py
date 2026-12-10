@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     rerank_base_url: str = "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
     retrieve_top_n: int = 20  # 向量召回候选数
     rerank_top_n: int = 5  # 重排序后返回数
+    # 重排策略：api=阿里云 qwen3-rerank 交叉编码器 / llm=大模型打分精排（LLM-as-reranker）
+    rerank_mode: str = "api"
 
     # ---------- 多模态（图片 OCR，qwen-vl-ocr 兼容模式）----------
     vision_model: str = "qwen-vl-ocr"
