@@ -54,8 +54,10 @@ def _contains(haystack: str | None, *needles: str | None) -> bool:
 
 
 def _is_relationship_question(question: str | None) -> bool:
-    """是否关系型问题（题面含「关系」→ 期望图谱召回实体关系路径）。"""
-    return bool(question and "关系" in question)
+    """是否关系型问题（题面含关系词 → 期望图谱召回实体关系路径）。"""
+    if not question:
+        return False
+    return any(kw in question for kw in ("关系", "区别", "联系", "对比", "异同"))
 
 
 async def _retrieve_with_db(db: AsyncSession, query: str, top_k: int) -> tuple[list[str], list[str], list[dict]]:

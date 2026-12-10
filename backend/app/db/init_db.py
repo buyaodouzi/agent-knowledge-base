@@ -278,6 +278,31 @@ async def seed_defaults(verbose: bool = True) -> None:
                     )
                 )
 
+        # 关系型题目种子（幂等补插：按 code 缺失补，兼容已有题库的存量库；含第 8 维 relationship_hit）
+        rel_metric_codes = [
+            "answer_completed", "retrieval_hit", "evidence_coverage", "citation_valid",
+            "answer_faithful", "no_answer_honest", "input_robust", "relationship_hit",
+        ]
+        relationship_questions = [
+            ("R01", "向量数据库与传统关系型数据库是什么关系？", "向量数据库", "研发"),
+            ("R02", "稠密向量和稀疏向量有什么区别？", "向量数据库", "研发"),
+            ("R03", "RRF 融合与稠密检索是什么关系？", "向量数据库", "研发"),
+            ("R04", "查询改写和 HyDE 有什么联系？", "检索增强", "研发"),
+        ]
+        existing_codes = set((await db.execute(select(EvalQuestion.code))).scalars().all())
+        for code, question, expected_page, topic in relationship_questions:
+            if code in existing_codes:
+                continue
+            db.add(
+                EvalQuestion(
+                    code=code,
+                    question=question,
+                    expected_page=expected_page,
+                    expected_topic=topic,
+                    metric_codes=rel_metric_codes,
+                )
+            )
+
         await db.commit()
 
     if verbose:

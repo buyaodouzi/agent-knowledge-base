@@ -3,7 +3,7 @@
 # 覆盖：_contains 命中判定、_score_question 七维指标在命中/未命中/拒答/异常四类场景下的打分。
 from __future__ import annotations
 
-from app.services.eval_runner import METRIC_CODES, _contains, _score_question
+from app.services.eval_runner import METRIC_CODES, _contains, _is_relationship_question, _score_question
 
 
 def test_contains_basic():
@@ -176,3 +176,19 @@ def test_score_non_relationship_na():
         llm_available=True,
     )
     assert scores["relationship_hit"] == 100.0
+
+
+def test_is_relationship_question_broadened():
+    """关系词扩展：区别/联系/对比/异同 也判为关系型。"""
+    assert _is_relationship_question("两者是什么关系？") is True
+    assert _is_relationship_question("有什么区别？") is True
+    assert _is_relationship_question("有什么联系？") is True
+    assert _is_relationship_question("两者对比") is True
+    assert _is_relationship_question("有何异同") is True
+
+
+def test_is_relationship_question_negative():
+    """非关系型 / 空 / None 判 False。"""
+    assert _is_relationship_question("接口鉴权由哪一层完成？") is False
+    assert _is_relationship_question("") is False
+    assert _is_relationship_question(None) is False

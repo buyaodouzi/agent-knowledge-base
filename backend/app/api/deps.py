@@ -9,13 +9,13 @@ import hmac
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import decode_access_token
 from app.db.session import get_db
-from app.models import Permission, Role, RolePermission, UserLogin, UserRole
+from app.models import Document, Permission, Role, RolePermission, UserLogin, UserRole
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -119,3 +119,33 @@ def require_permission(code: str):
         return current_user
 
     return _dep
+
+
+async def get_visible_document_ids(db: AsyncSession, current_user: UserLogin) -> set[int] | None:
+    """返回当前用户可见的文档 id 集合；None 表示无限制（系统账号 / sys_admin）。
+
+    权限口径（v1，先收口再分档）：
+    - 系统账号（user_type==2）或 sys_admin 角色 → 全量可见（None）；
+    - 其余用户 → 仅可见 permission_level ∈ {L0, L1} 且 visibility==0 的公开文档，
+      加上自己上传的文档（owner_id == current_user.id）。
+    L2~L5 及「仅自己可见」的他人文档一律过滤，杜绝越权检索。
+    """
+    if current_user.user_type == 2:
+        return None
+    roles = await get_user_roles(db, current_user.id)
+    if "sys_admin" in roles:
+        return None
+    rows = (
+        await db.execute(
+            select(Document.id).where(
+                or_(
+                    and_(
+                        Document.permission_level.in_(["L0", "L1"]),
+                        Document.visibility == 0,
+                    ),
+                    Document.owner_id == current_user.id,
+                )
+            )
+        )
+    ).scalars().all()
+    return set(rows)

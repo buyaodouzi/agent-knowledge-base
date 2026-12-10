@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user, get_visible_document_ids
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import Chunk, Document, UserLogin
@@ -119,7 +119,18 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
         relationships = await retrieve_relationships(db, query)
         relationship_answer = await answer_relationships(db, query, relationships)
 
-    if not hits and not graph_chunks:
+    # 1.5 权限过滤：非管理员只看 L0/L1 公开文档 + 自己的文档
+    visible_ids = await get_visible_document_ids(db, current_user)
+    if visible_ids is not None:
+        hits = [h for h in hits if (h.payload or {}).get("document_id") in visible_ids]
+        graph_chunks = [g for g in graph_chunks if g["document_id"] in visible_ids]
+        relationships = [
+            r for r in relationships
+            if not r.get("evidence")
+            or any(e.get("document_id") in visible_ids for e in r.get("evidence", []))
+        ]
+
+    if not hits and not graph_chunks and not relationships:
         return RetrieveResponse(chunks=[])
 
     # 2. 重排序精排（仅对向量/关键词召回结果）
@@ -134,6 +145,7 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
 
     # 3.5 父文档检索：命中小块 → 回填父块内容（保留完整上下文；旧数据 parent_id 为空则回退小块）
     content_by_child: dict[int, str] = {}
+    parent_of_child: dict[int, int] = {}
     if settings.parent_chunk_enabled and hits:
         child_rows = (
             await db.execute(select(Chunk).where(Chunk.id.in_({h.id for h in hits})))
@@ -145,12 +157,13 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
                 await db.execute(select(Chunk).where(Chunk.id.in_(parent_ids)))
             ).scalars().all()
             parent_content = {p.id: p.content for p in parent_rows}
-        content_by_child = {
-            c.id: parent_content.get(c.parent_id) or c.content for c in child_rows
-        }
+        for c in child_rows:
+            parent_of_child[c.id] = c.parent_id
+            content_by_child[c.id] = parent_content.get(c.parent_id) or c.content
 
-    # 4. 组装返回（向量精排结果在前，图谱补充切片在后）
+    # 4. 组装返回（向量精排结果在前，图谱补充切片在后；同一父块只保留排序最靠前的一个子块）
     chunks: list[RetrieveChunk] = []
+    seen_parents: set[int] = set()
     for r in reranked:
         idx = r["index"]
         if idx >= len(hits):
@@ -158,6 +171,11 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
         h = hits[idx]
         p = h.payload or {}
         doc_id = p.get("document_id")
+        parent_id = parent_of_child.get(h.id)
+        if parent_id is not None:
+            if parent_id in seen_parents:
+                continue
+            seen_parents.add(parent_id)
         chunks.append(
             RetrieveChunk(
                 document_id=doc_id,
