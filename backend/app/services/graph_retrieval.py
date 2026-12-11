@@ -433,3 +433,161 @@ async def answer_relationships(
         temperature=0.1,
         max_tokens=200,
     )
+
+
+# ---------- 方向语义多跳推理（有向邻接表 + 可传递边剪枝 + 上游/下游查询） ----------
+
+# 不可传递的关系（结构边/弱相关）：多跳链中出现时剪枝，避免把结构边当语义边链式推理。
+# 其余语义边（依赖/使用/影响/调用/基于/实现…）默认可传递。
+_NON_TRANSITIVE_RELATIONS = {"包含", "来源于", "相关", "同属知识页"}
+
+
+def _is_transitive(rel: str | None) -> bool:
+    """关系是否可沿方向链式传递。「包含/来源于/相关」等结构或弱边不可传递；空关系亦视为弱边。"""
+    r = (rel or "").strip()
+    return bool(r) and r not in _NON_TRANSITIVE_RELATIONS
+
+
+def _reachable_directed(
+    adj: dict[str, list[tuple[str, str, int | None]]],
+    start: str,
+    max_hops: int,
+) -> list[tuple[str, int, list[str], list[str], list[int]]]:
+    """有向 BFS：求 start 沿 adj 可达的实体（只走可传递边）。
+
+    adj[node] = [(next, relation, document_id), ...]，是「起点→终点」有向邻接。
+    返回 [(target_key, hops, path_keys, relations, doc_ids), ...]，不包含 start 自身；
+    每个节点只保留首次（最短 hop）路径，visited 防环。
+    """
+    out: list[tuple[str, int, list[str], list[str], list[int]]] = []
+    visited = {start}
+    queue: deque = deque([(start, 0, [start], [], [])])
+    while queue:
+        node, hops, path, rels, docs = queue.popleft()
+        if hops >= max_hops:
+            continue
+        for nbr, rel, doc_id in adj.get(node, []):
+            if not _is_transitive(rel):
+                continue
+            if nbr in visited:
+                continue
+            visited.add(nbr)
+            np = path + [nbr]
+            nr = rels + [rel]
+            nd = docs + ([doc_id] if doc_id else [])
+            out.append((nbr, hops + 1, np, nr, nd))
+            queue.append((nbr, hops + 1, np, nr, nd))
+    return out
+
+
+async def reason_relations(
+    db: AsyncSession,
+    query: str,
+    direction: str = "auto",
+    max_hops: int = 3,
+    max_results: int = 10,
+) -> list[dict]:
+    """方向语义多跳推理：求 query 命中的实体沿关系边的上游（依赖链）/下游（影响链）。
+
+    与 retrieve_relationships「A 和 B 什么关系」互补——本函数回答有方向的问题：
+    - downstream：沿正向边（source→target）递归，求「X 影响/依赖哪些下游」；
+    - upstream：沿反向边（target←source）递归，求「X 依赖哪些上游」。
+    只走 concept→concept 的可传递边（_is_transitive 剪枝 包含/来源于/相关 结构边）。
+
+    direction: "auto"（默认，按 query 关键词猜）/ "upstream" / "downstream"。
+    返回 [{source, target, direction, hops, relation, path, evidence}]；无命中返回 []（fail-open）。
+    """
+    q = (query or "").strip()
+    if not q:
+        return []
+
+    if direction == "auto":
+        direction = (
+            "upstream"
+            if any(k in q for k in ("上游", "依赖", "被谁", "前置", "被哪些"))
+            else "downstream"
+        )
+
+    q_norm = _normalize_entity(q)
+    concept_nodes = (
+        await db.execute(select(GraphNode).where(GraphNode.node_key.like("concept:%")))
+    ).scalars().all()
+    matched = [n for n in concept_nodes if n.label and _match_entity(q_norm, n.label)]
+    if not matched:
+        return []
+
+    label_by_key = {n.node_key: n.label for n in concept_nodes}
+
+    # 只载入 concept→concept 边；分正向（source→target）/反向（target←source）两个邻接
+    edges = (
+        await db.execute(
+            select(GraphEdge).where(
+                or_(
+                    GraphEdge.source_key.like("concept:%"),
+                    GraphEdge.target_key.like("concept:%"),
+                )
+            )
+        )
+    ).scalars().all()
+
+    fwd: dict[str, list[tuple[str, str, int | None]]] = {}
+    rev: dict[str, list[tuple[str, str, int | None]]] = {}
+    for e in edges:
+        s, t = e.source_key, e.target_key
+        if not (s.startswith("concept:") and t.startswith("concept:")):
+            continue
+        rel = getattr(e, "relation", None) or "相关"
+        doc_id = getattr(e, "document_id", None)
+        fwd.setdefault(s, []).append((t, rel, doc_id))
+        rev.setdefault(t, []).append((s, rel, doc_id))
+
+    adj = fwd if direction == "downstream" else rev
+
+    # 收集所有命中实体的可达结果，按 (hops, 路径长, 起始实体名) 排序后按 target 去重取最短
+    candidates: list[tuple[str, str, int, list[str], list[str], list[int]]] = []
+    for n in matched:
+        for target, hops, path, rels, docs in _reachable_directed(adj, n.node_key, max_hops):
+            candidates.append((n.label, target, hops, path, rels, docs))
+
+    if not candidates:
+        return []
+
+    candidates.sort(key=lambda c: (c[2], len(c[3]), c[0]))
+    best: dict[str, tuple] = {}
+    for c in candidates:
+        if c[1] not in best:
+            best[c[1]] = c
+    ordered = sorted(best.values(), key=lambda c: (c[2], len(c[3]), c[0]))[:max_results]
+
+    results: list[dict] = []
+    evidence_ids: list[list[int]] = []
+    for src_label, target_key, hops, path_keys, rels, docs in ordered:
+        results.append(
+            {
+                "source": src_label,
+                "target": label_by_key.get(target_key, target_key),
+                "direction": direction,
+                "hops": hops,
+                "relation": " -> ".join(rels),
+                "path": [label_by_key.get(k, k) for k in path_keys],
+            }
+        )
+        evidence_ids.append(docs)
+
+    # 证据溯源：一次性查证据文档名
+    all_ev: set[int] = set()
+    for docs in evidence_ids:
+        all_ev |= set(docs)
+    doc_names: dict[int, str] = {}
+    if all_ev:
+        rows = (
+            await db.execute(select(Document).where(Document.id.in_(all_ev)))
+        ).scalars().all()
+        doc_names = {d.id: d.name for d in rows}
+    for r, docs in zip(results, evidence_ids):
+        r["evidence"] = [
+            {"document_id": d, "document_name": doc_names.get(d, "")}
+            for d in sorted(docs)
+        ]
+
+    return results
