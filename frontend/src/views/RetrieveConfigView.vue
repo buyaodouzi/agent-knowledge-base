@@ -156,7 +156,7 @@ onMounted(load)
 .panel { margin-bottom: 16px; border-radius: 10px; }
 .panel :deep(.el-card__body) { padding: 16px 20px; }
 .panel-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
-.config-form { max-width: 720px; }
+.config-form { max-width: 920px; }
 .config-form :deep(.el-form-item__content) { flex-wrap: wrap; }
 .config-form :deep(.el-form-item) { margin-bottom: 20px; }
 .form-hint { width: 100%; margin-top: 6px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
