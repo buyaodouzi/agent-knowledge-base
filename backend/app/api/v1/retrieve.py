@@ -30,6 +30,7 @@ router = APIRouter()
 class RetrieveRequest(BaseModel):
     query: str
     top_k: int = 5
+    kb_ids: list[int] | None = None  # 知识库过滤：Agent 绑定的知识库 id 列表；空/None = 检索全部
 
 
 class RetrieveChunk(BaseModel):
@@ -130,6 +131,27 @@ async def retrieve(payload: RetrieveRequest, db: AsyncSession = Depends(get_db),
             r for r in relationships
             if not r.get("evidence")
             or any(e.get("document_id") in visible_ids for e in r.get("evidence", []))
+        ]
+
+    # 1.6 知识库过滤：Agent 绑定 kb_ids 时只检索指定知识库（文档归属按 document.kb_id 判定）
+    if payload.kb_ids:
+        kb_set = set(payload.kb_ids)
+        kb_doc_ids = {(h.payload or {}).get("document_id") for h in hits}
+        kb_doc_ids |= {g["document_id"] for g in graph_chunks}
+        doc_kb: dict[int, int] = {}
+        if kb_doc_ids:
+            kb_rows = (
+                await db.execute(
+                    select(Document.id, Document.kb_id).where(Document.id.in_(kb_doc_ids))
+                )
+            ).all()
+            doc_kb = {did: kid for did, kid in kb_rows}
+        hits = [h for h in hits if doc_kb.get((h.payload or {}).get("document_id")) in kb_set]
+        graph_chunks = [g for g in graph_chunks if doc_kb.get(g["document_id"]) in kb_set]
+        relationships = [
+            r for r in relationships
+            if not r.get("evidence")
+            or any(doc_kb.get(e.get("document_id")) in kb_set for e in r.get("evidence", []))
         ]
 
     if not hits and not graph_chunks and not relationships:

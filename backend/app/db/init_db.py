@@ -99,10 +99,12 @@ async def auto_migrate(verbose: bool = True) -> list[tuple[str, str]]:
 async def seed_defaults(verbose: bool = True) -> None:
     """写入默认权限/角色/用户种子数据（幂等：仅在表为空时写入）。"""
     from app.models import (
+        Agent,
         AgentTool,
         EvalCase,
         EvalQuestion,
         EvalReport,
+        KnowledgeBase,
         Permission,
         Role,
         RolePermission,
@@ -302,6 +304,58 @@ async def seed_defaults(verbose: bool = True) -> None:
                     metric_codes=rel_metric_codes,
                 )
             )
+
+        # Agent 模板种子（幂等：按 name 补插/更新，不覆盖其他 Agent）
+        kb_id = (
+            await db.execute(
+                select(KnowledgeBase.id).order_by(KnowledgeBase.id).limit(1)
+            )
+        ).scalar()
+        kb_ids = [kb_id] if kb_id else []
+        agent_templates = [
+            dict(
+                name="研发知识问答",
+                description="解答研发部的接口、架构、技术规范等内部知识问题",
+                model="deepseek-chat",
+                system_prompt=(
+                    "你是企业研发知识助手。请优先使用知识库检索工具（kb_retrieve）查询内部文档，"
+                    "基于检索到的内容回答研发相关的接口、架构、技术规范等问题。"
+                    "回答要有依据并注明出处文档；知识库里没有的内容要如实说明，不要编造。"
+                ),
+                temperature=0.3,
+                tool_ids=[],
+                skill_ids=[],
+                mcp_ids=[],
+                kb_ids=kb_ids,
+                is_default=1,
+                enabled=1,
+            ),
+            dict(
+                name="智能客服 FAQ",
+                description="解答客户高频咨询问题，基于产品知识库快速、友好地响应",
+                model="deepseek-v4-flash",
+                system_prompt=(
+                    "你是企业智能客服助手。请优先使用知识库检索工具（kb_retrieve）查询产品资料，"
+                    "用简洁友好的语气回答客户常见问题；无法确定答案时引导转人工，不要编造。"
+                ),
+                temperature=0.5,
+                tool_ids=[],
+                skill_ids=[],
+                mcp_ids=[],
+                kb_ids=kb_ids,
+                is_default=0,
+                enabled=1,
+            ),
+        ]
+        for spec in agent_templates:
+            existing = (
+                await db.execute(select(Agent).where(Agent.name == spec["name"]))
+            ).scalar_one_or_none()
+            if existing is None:
+                db.add(Agent(**spec))
+            else:
+                for k, v in spec.items():
+                    setattr(existing, k, v)
 
         await db.commit()
 
