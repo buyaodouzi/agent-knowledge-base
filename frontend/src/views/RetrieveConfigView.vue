@@ -15,38 +15,38 @@
     <el-card shadow="never" class="panel">
       <div class="panel-title">可调参数（保存后立即生效）</div>
       <el-form label-width="180px" class="config-form">
-        <el-form-item label="检索模式">
+        <el-form-item label="检索方式">
           <el-radio-group v-model="form.retrieve_mode">
-            <el-radio-button value="hybrid">混合检索（Hybrid）</el-radio-button>
-            <el-radio-button value="dense">稠密检索（Dense）</el-radio-button>
-            <el-radio-button value="sparse">稀疏检索（Sparse）</el-radio-button>
+            <el-radio-button value="hybrid">混合检索（推荐）</el-radio-button>
+            <el-radio-button value="dense">语义检索</el-radio-button>
+            <el-radio-button value="sparse">关键词检索</el-radio-button>
           </el-radio-group>
-          <div class="form-hint">混合检索：向量与关键词两路结果融合，兼顾语义与精确匹配（推荐）；稠密检索：按语义理解匹配相近含义；稀疏检索：按关键词精确匹配原词。</div>
+          <div class="form-hint">混合检索：关键词和语义两种一起找，最全面；语义检索：换个说法也能找到意思相近的内容；关键词检索：只按你输入的原词匹配。</div>
         </el-form-item>
 
         <el-form-item label="查询改写">
           <el-switch v-model="form.retrieve_query_rewrite" />
-          <div class="form-hint">把问题改写成多种问法后分别检索再融合，召回更全，速度略慢。</div>
+          <div class="form-hint">让 AI 把一个问题换成几种问法分别再找一遍，找得更全，但速度稍慢。</div>
         </el-form-item>
 
-        <el-form-item label="HyDE 假设文档">
+        <el-form-item label="假设文档（HyDE）">
           <el-switch v-model="form.retrieve_hyde" />
-          <div class="form-hint">先用 AI 生成一段假设答案，再拿它去匹配文档，对简短问题更有效，速度略慢。</div>
+          <div class="form-hint">先让 AI 猜一个答案，再拿这个答案去匹配文档，短问题会更准，但速度稍慢。</div>
         </el-form-item>
 
-        <el-form-item label="GraphRAG 图谱增强">
+        <el-form-item label="图谱增强（GraphRAG）">
           <el-switch v-model="form.graph_retrieval_enabled" />
-          <div class="form-hint">命中知识图谱中的概念后沿关系扩散，补充关联文档切片，并支持实体关系问答。</div>
+          <div class="form-hint">从一个概念出发，顺着知识图谱里的关系找出相关文档，还能回答「谁和谁什么关系」。</div>
         </el-form-item>
 
-        <el-form-item label="图谱补充条数">
+        <el-form-item label="补充条数">
           <el-input-number v-model="form.graph_retrieval_top_k" :min="1" :max="20" />
-          <div class="form-hint">图谱增强时额外补充的关联文档条数，数值越大补得越多。</div>
+          <div class="form-hint">图谱增强时额外再补几条相关文档，数字越大补得越多。</div>
         </el-form-item>
 
-        <el-form-item label="RRF 融合系数">
+        <el-form-item label="融合系数（RRF）">
           <el-input-number v-model="form.rrf_k" :min="1" :max="200" />
-          <div class="form-hint">混合检索 RRF 融合的分母平滑系数，数值越大越看重多路共同命中，融合越平缓。</div>
+          <div class="form-hint">只在混合检索下生效：数字越大越看重「两种方式都命中」的结果，越稳。</div>
         </el-form-item>
       </el-form>
     </el-card>
@@ -54,12 +54,12 @@
     <el-card shadow="never" class="panel read-only-panel">
       <div class="panel-title">只读参数（由服务端配置固定）</div>
       <el-descriptions :column="3" border>
-        <el-descriptions-item label="候选数量（retrieve_top_n）">{{ config.retrieve_top_n }}</el-descriptions-item>
-        <el-descriptions-item label="返回条数（retrieve_top_k）">{{ config.retrieve_top_k }}</el-descriptions-item>
-        <el-descriptions-item label="相似度阈值（retrieve_score_threshold）">{{ config.retrieve_score_threshold }}</el-descriptions-item>
-        <el-descriptions-item label="分块策略（chunk_strategy）">{{ config.chunk_strategy }}</el-descriptions-item>
-        <el-descriptions-item label="分块大小（chunk_size）">{{ config.chunk_size }}</el-descriptions-item>
-        <el-descriptions-item label="分块重叠（chunk_overlap）">{{ config.chunk_overlap }}</el-descriptions-item>
+        <el-descriptions-item label="候选数量">{{ config.retrieve_top_n }}</el-descriptions-item>
+        <el-descriptions-item label="返回条数">{{ config.retrieve_top_k }}</el-descriptions-item>
+        <el-descriptions-item label="相似度门槛">{{ config.retrieve_score_threshold }}</el-descriptions-item>
+        <el-descriptions-item label="分块方式">{{ config.chunk_strategy }}</el-descriptions-item>
+        <el-descriptions-item label="分块大小">{{ config.chunk_size }}</el-descriptions-item>
+        <el-descriptions-item label="块间重叠">{{ config.chunk_overlap }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
   </div>
@@ -147,6 +147,8 @@ onMounted(load)
 .panel :deep(.el-card__body) { padding: 16px 20px; }
 .panel-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
 .config-form { max-width: 720px; }
-.form-hint { display: block; margin-top: 8px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
+.config-form :deep(.el-form-item__content) { flex-wrap: wrap; }
+.config-form :deep(.el-form-item) { margin-bottom: 20px; }
+.form-hint { width: 100%; margin-top: 6px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
 .read-only-panel :deep(.el-descriptions) { margin-top: 4px; }
 </style>
