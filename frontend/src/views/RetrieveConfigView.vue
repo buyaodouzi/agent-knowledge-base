@@ -21,7 +21,7 @@
             <el-radio-button value="dense">语义检索</el-radio-button>
             <el-radio-button value="sparse">关键词检索</el-radio-button>
           </el-radio-group>
-          <div class="form-hint">混合：语义和关键词一起找，最全；语义：找意思相近的；关键词：只按原词匹配。</div>
+          <div class="form-hint">混合检索：关键词和语义两种一起找，最全面；语义检索：换个说法也能找到意思相近的内容；关键词检索：只按你输入的原词匹配。</div>
         </el-form-item>
 
         <el-form-item label="查询改写">
