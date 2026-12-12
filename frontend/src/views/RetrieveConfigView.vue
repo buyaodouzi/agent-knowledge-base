@@ -15,13 +15,13 @@
     <el-card shadow="never" class="panel">
       <div class="panel-title">可调参数（保存后立即生效）</div>
       <el-form label-width="200px" class="config-form">
-        <el-form-item label="检索方式">
+        <el-form-item label="检索方式" class="row-wrap">
           <el-radio-group v-model="form.retrieve_mode">
             <el-radio-button value="hybrid">混合检索（推荐）</el-radio-button>
             <el-radio-button value="dense">语义检索</el-radio-button>
             <el-radio-button value="sparse">关键词检索</el-radio-button>
           </el-radio-group>
-          <div class="form-hint">混合检索：关键词和语义两种一起找，最全面；语义检索：换个说法也能找到意思相近的内容；关键词检索：只按你输入的原词匹配。</div>
+          <div class="form-hint form-hint-block">混合检索：关键词和语义两种一起找，最全面；语义检索：换个说法也能找到意思相近的内容；关键词检索：只按你输入的原词匹配。</div>
         </el-form-item>
 
         <el-form-item label="查询改写">
@@ -160,5 +160,7 @@ onMounted(load)
 .config-form :deep(.el-form-item__content) { flex-wrap: nowrap; align-items: center; gap: 12px; }
 .config-form :deep(.el-form-item) { margin-bottom: 18px; }
 .form-hint { flex: 1; min-width: 0; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
+.config-form :deep(.el-form-item.row-wrap .el-form-item__content) { flex-wrap: wrap; }
+.form-hint-block { flex: 0 0 100%; margin-top: 6px; }
 .read-only-panel :deep(.el-descriptions) { margin-top: 4px; }
 </style>
