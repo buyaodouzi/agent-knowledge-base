@@ -57,7 +57,7 @@
         <el-descriptions-item label="候选数量">{{ config.retrieve_top_n }}</el-descriptions-item>
         <el-descriptions-item label="返回条数">{{ config.retrieve_top_k }}</el-descriptions-item>
         <el-descriptions-item label="相似度门槛">{{ config.retrieve_score_threshold }}</el-descriptions-item>
-        <el-descriptions-item label="分块方式">{{ config.chunk_strategy }}</el-descriptions-item>
+        <el-descriptions-item label="分块方式">{{ strategyLabel }}</el-descriptions-item>
         <el-descriptions-item label="分块大小">{{ config.chunk_size }}</el-descriptions-item>
         <el-descriptions-item label="块间重叠">{{ config.chunk_overlap }}</el-descriptions-item>
       </el-descriptions>
@@ -66,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   getRetrieveConfig,
@@ -100,6 +100,16 @@ const form = reactive({
 
 const loading = ref(false)
 const saving = ref(false)
+
+// 分块方式在库里存的是英文标识，展示时换成中文，避免普通用户看不懂
+const strategyLabel = computed(() => {
+  const map: Record<string, string> = {
+    semantic: '按语义分块',
+    fixed: '按固定长度分块',
+    recursive: '按层级递归分块',
+  }
+  return map[config.value.chunk_strategy] ?? config.value.chunk_strategy
+})
 
 function sync() {
   form.retrieve_mode = config.value.retrieve_mode
