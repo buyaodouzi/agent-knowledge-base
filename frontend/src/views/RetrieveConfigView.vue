@@ -14,29 +14,29 @@
 
     <el-card shadow="never" class="panel">
       <div class="panel-title">可调参数（保存后立即生效）</div>
-      <el-form label-width="180px" class="config-form">
+      <el-form label-width="200px" class="config-form">
         <el-form-item label="检索方式">
           <el-radio-group v-model="form.retrieve_mode">
             <el-radio-button value="hybrid">混合检索（推荐）</el-radio-button>
             <el-radio-button value="dense">语义检索</el-radio-button>
             <el-radio-button value="sparse">关键词检索</el-radio-button>
           </el-radio-group>
-          <div class="form-hint">混合检索：关键词和语义两种一起找，最全面；语义检索：换个说法也能找到意思相近的内容；关键词检索：只按你输入的原词匹配。</div>
+          <div class="form-hint">混合：语义和关键词一起找，最全；语义：找意思相近的；关键词：只按原词匹配。</div>
         </el-form-item>
 
         <el-form-item label="查询改写">
           <el-switch v-model="form.retrieve_query_rewrite" />
-          <div class="form-hint">让 AI 把一个问题换成几种问法分别再找一遍，找得更全，但速度稍慢。</div>
+          <div class="form-hint">把一个问题换成几种问法分别再找一遍，找得更全，但速度稍慢。</div>
         </el-form-item>
 
         <el-form-item label="假设文档（HyDE）">
           <el-switch v-model="form.retrieve_hyde" />
-          <div class="form-hint">先让 AI 猜一个答案，再拿这个答案去匹配文档，短问题会更准，但速度稍慢。</div>
+          <div class="form-hint">先让 AI 猜一个答案，再拿它去匹配文档，短问题更准，但速度稍慢。</div>
         </el-form-item>
 
         <el-form-item label="图谱增强（GraphRAG）">
           <el-switch v-model="form.graph_retrieval_enabled" />
-          <div class="form-hint">从一个概念出发，顺着知识图谱里的关系找出相关文档，还能回答「谁和谁什么关系」。</div>
+          <div class="form-hint">顺着知识图谱里的关系找相关文档，还能回答「谁和谁什么关系」。</div>
         </el-form-item>
 
         <el-form-item label="补充条数">
@@ -46,7 +46,7 @@
 
         <el-form-item label="融合系数（RRF）">
           <el-input-number v-model="form.rrf_k" :min="1" :max="200" />
-          <div class="form-hint">只在混合检索下生效：数字越大越看重「两种方式都命中」的结果，越稳。</div>
+          <div class="form-hint">只在混合检索下生效，越大越看重「两种方式都命中」的结果，越稳。</div>
         </el-form-item>
       </el-form>
     </el-card>
@@ -156,9 +156,9 @@ onMounted(load)
 .panel { margin-bottom: 16px; border-radius: 10px; }
 .panel :deep(.el-card__body) { padding: 16px 20px; }
 .panel-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
-.config-form { max-width: 920px; }
-.config-form :deep(.el-form-item__content) { flex-wrap: wrap; }
-.config-form :deep(.el-form-item) { margin-bottom: 20px; }
-.form-hint { width: 100%; margin-top: 6px; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
+.config-form { max-width: none; }
+.config-form :deep(.el-form-item__content) { flex-wrap: nowrap; align-items: center; gap: 12px; }
+.config-form :deep(.el-form-item) { margin-bottom: 18px; }
+.form-hint { flex: 1; min-width: 0; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
 .read-only-panel :deep(.el-descriptions) { margin-top: 4px; }
 </style>
