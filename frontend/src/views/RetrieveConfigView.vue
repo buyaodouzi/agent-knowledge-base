@@ -4,7 +4,7 @@
     <div class="page-header">
       <div>
         <h2 class="page-title">检索策略配置</h2>
-        <p class="page-desc">运行时调整检索模式 / 查询改写 / HyDE / GraphRAG，保存后即时生效，无需重启服务。</p>
+        <p class="page-desc">调整 AI 在知识库里「怎么找答案」，改完点「保存配置」马上生效，不用重启。</p>
       </div>
       <div class="header-actions">
         <el-button @click="load" :loading="loading">重置</el-button>
@@ -13,51 +13,53 @@
     </div>
 
     <el-card shadow="never" class="panel">
-      <div class="panel-title">可调参数（运行时生效）</div>
-      <el-form label-width="150px" class="config-form">
-        <el-form-item label="检索模式">
+      <div class="panel-title">常用选项（保存后立即生效）</div>
+      <el-form label-width="180px" class="config-form">
+        <el-form-item label="查找方式">
           <el-radio-group v-model="form.retrieve_mode">
-            <el-radio-button value="hybrid">混合（Dense+BM25）</el-radio-button>
-            <el-radio-button value="dense">向量</el-radio-button>
-            <el-radio-button value="sparse">关键词</el-radio-button>
+            <el-radio-button value="hybrid">智能混合（推荐）</el-radio-button>
+            <el-radio-button value="dense">理解意思</el-radio-button>
+            <el-radio-button value="sparse">精确搜词</el-radio-button>
           </el-radio-group>
+          <div class="form-hint form-hint-block">智能混合：两种一起找最稳；精确搜词：只认你输入的原话；理解意思：换个说法也能找到</div>
         </el-form-item>
 
-        <el-form-item label="查询改写">
+        <el-form-item label="自动换个问法再搜">
           <el-switch v-model="form.retrieve_query_rewrite" />
-          <span class="form-hint">LLM 改写多路 query 召回融合，召回更全但更慢</span>
+          <span class="form-hint">开启后，AI 会把你的问题改写成几种问法一起搜，找到的更多，但速度稍慢</span>
         </el-form-item>
 
-        <el-form-item label="HyDE 假设文档">
+        <el-form-item label="让 AI 先猜答案再搜">
           <el-switch v-model="form.retrieve_hyde" />
-          <span class="form-hint">LLM 生成假设文档替代 query 向量做 dense 检索</span>
+          <span class="form-hint">开启后，AI 先猜一个可能的答案，再拿它去匹配文档；对简短问题更灵，但更慢</span>
         </el-form-item>
 
-        <el-form-item label="GraphRAG 图谱增强">
+        <el-form-item label="用关系网补充查找">
           <el-switch v-model="form.graph_retrieval_enabled" />
-          <span class="form-hint">命中图谱概念实体后，沿边扩散补充关联文档切片</span>
+          <span class="form-hint">开启后，命中一个概念会「顺藤摸瓜」找出相关文档，还能回答「谁和谁什么关系」这类问题</span>
         </el-form-item>
 
-        <el-form-item label="图谱补充条数">
+        <el-form-item label="关系网补充几条">
           <el-input-number v-model="form.graph_retrieval_top_k" :min="1" :max="20" />
+          <span class="form-hint">开启「关系网补充」后，额外再补几条相关文档，数字越大补得越多</span>
         </el-form-item>
 
-        <el-form-item label="RRF 融合系数 k">
+        <el-form-item label="混合查找平衡度">
           <el-input-number v-model="form.rrf_k" :min="1" :max="200" />
-          <span class="form-hint">混合检索 RRF 融合的分母平滑系数，越大融合越平缓</span>
+          <span class="form-hint">只在「智能混合」下生效：数字越大越看重「两个方式都命中」的结果，越稳</span>
         </el-form-item>
       </el-form>
     </el-card>
 
     <el-card shadow="never" class="panel read-only-panel">
-      <div class="panel-title">只读参数（由服务端配置固定，需重启或改环境变量）</div>
+      <div class="panel-title">高级设置（由管理员统一配置，这里仅供查看）</div>
       <el-descriptions :column="3" border>
-        <el-descriptions-item label="向量召回候选数 retrieve_top_n">{{ config.retrieve_top_n }}</el-descriptions-item>
-        <el-descriptions-item label="返回条数 retrieve_top_k">{{ config.retrieve_top_k }}</el-descriptions-item>
-        <el-descriptions-item label="相似度阈值">{{ config.retrieve_score_threshold }}</el-descriptions-item>
-        <el-descriptions-item label="分块策略 chunk_strategy">{{ config.chunk_strategy }}</el-descriptions-item>
-        <el-descriptions-item label="分块大小 chunk_size">{{ config.chunk_size }}</el-descriptions-item>
-        <el-descriptions-item label="分块重叠 chunk_overlap">{{ config.chunk_overlap }}</el-descriptions-item>
+        <el-descriptions-item label="候选数量（retrieve_top_n）">{{ config.retrieve_top_n }}</el-descriptions-item>
+        <el-descriptions-item label="返回条数（retrieve_top_k）">{{ config.retrieve_top_k }}</el-descriptions-item>
+        <el-descriptions-item label="相似度门槛（retrieve_score_threshold）">{{ config.retrieve_score_threshold }}</el-descriptions-item>
+        <el-descriptions-item label="分块方式（chunk_strategy）">{{ config.chunk_strategy }}</el-descriptions-item>
+        <el-descriptions-item label="每块大小（chunk_size）">{{ config.chunk_size }}</el-descriptions-item>
+        <el-descriptions-item label="块与块重叠（chunk_overlap）">{{ config.chunk_overlap }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
   </div>
@@ -125,7 +127,7 @@ async function onSave() {
   try {
     config.value = await updateRetrieveConfig({ ...form })
     sync()
-    ElMessage.success('检索策略已保存并即时生效')
+    ElMessage.success('已保存，马上生效')
   } catch {
     /* 拦截器已提示 */
   } finally {
@@ -146,5 +148,6 @@ onMounted(load)
 .panel-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
 .config-form { max-width: 720px; }
 .form-hint { margin-left: 12px; font-size: 12px; color: var(--el-text-color-secondary); }
+.form-hint-block { display: block; margin-left: 0; margin-top: 8px; width: 100%; line-height: 1.6; }
 .read-only-panel :deep(.el-descriptions) { margin-top: 4px; }
 </style>
