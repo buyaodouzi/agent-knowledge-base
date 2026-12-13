@@ -5,6 +5,11 @@ on:
     branches: [main]
   workflow_dispatch: # 支持手动触发
 
+# 同一时间只跑一个部署，避免新旧两次部署交叉导致旧镜像最后落地
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
 env:
   ACR_REGISTRY: ${{ secrets.ACR_REGISTRY }}
   ACR_NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
