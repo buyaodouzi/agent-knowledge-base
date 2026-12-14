@@ -1,7 +1,7 @@
 """app/api/v1/router.py —— v1 路由汇总：聚合用户/角色/权限/skill/mcp。"""
 from fastapi import APIRouter
 
-from app.api.v1 import agents, auth, documents, evaluation, graph, knowledge_bases, llm_providers, llm_quota, mcps, observability, orchestrations, permissions, retrieve, retrieve_config, roles, skills, tools, users, wiki
+from app.api.v1 import agents, auth, containers, documents, evaluation, graph, knowledge_bases, llm_providers, llm_quota, mcps, observability, orchestrations, permissions, retrieve, retrieve_config, roles, skills, tools, users, wiki
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
@@ -27,3 +27,4 @@ api_router.include_router(evaluation.router, prefix="/evaluation", tags=["evalua
 api_router.include_router(llm_providers.router, prefix="/llm-providers", tags=["llm-providers"])
 api_router.include_router(llm_quota.router, prefix="/llm/quota", tags=["llm-quota"])
 api_router.include_router(observability.router, prefix="/observability", tags=["observability"])
+api_router.include_router(containers.router, prefix="/containers", tags=["containers"])

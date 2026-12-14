@@ -68,6 +68,7 @@ import { ElMessage } from 'element-plus'
 import {
   ArrowDown,
   Avatar,
+  Box,
   Coin,
   Connection,
   Cpu,
@@ -128,6 +129,7 @@ const menuItems: MenuItem[] = [
   { label: 'Agent 管理', path: '/agents', icon: Avatar },
   { label: '多 Agent 编排', path: '/orchestrations', icon: Share },
   { label: '额度管理', path: '/quota', icon: Coin },
+  { label: '容器管理', path: '/containers', icon: Box },
   {
     label: '监控中心',
     icon: Monitor,

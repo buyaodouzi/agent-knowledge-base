@@ -30,6 +30,7 @@ import app.models 会失败，这是正常的骨架状态。
 from app.models.agent import Agent
 from app.models.agent_run import AgentRun
 from app.models.agent_tool import AgentTool
+from app.models.audit_log import AuditLog
 from app.models.chat_feedback import ChatFeedback
 from app.models.chat_session import ChatSession
 from app.models.chunk import Chunk
@@ -96,6 +97,8 @@ __all__ = [
     "EvalQuestion",
     "EvalReport",
     "EvalCase",
+    # 审计
+    "AuditLog",
     # 对话
     "ChatSession",
     "Message",

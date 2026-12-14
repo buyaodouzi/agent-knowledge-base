@@ -129,6 +129,12 @@ const routes = [
     component: () => import('@/views/MetricsView.vue'),
     meta: { title: '指标监控' },
   },
+  {
+    path: '/containers',
+    name: 'containers',
+    component: () => import('@/views/ContainerManageView.vue'),
+    meta: { title: '容器管理' },
+  },
 ]
 
 const router = createRouter({

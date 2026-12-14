@@ -126,6 +126,14 @@ class Settings(BaseSettings):
     storage_dir: str = "../storage"
     max_upload_mb: int = 50
 
+    # ---------- 容器管理（助手平台 K8s 模型 A，经 ai-router 代理）----------
+    # 是否在后台启用「容器管理」菜单与接口；默认关闭（生产未切流前保持关闭）
+    container_mgmt_enabled: bool = False
+    # ai-router 管理面地址（K8s 模型 A 的轻量网关），空=未接入集群
+    ai_router_url: str = ""
+    # 管理面密钥，须与 ai-router 侧 ADMIN_API_KEY 保持一致；空=鉴权失败
+    ai_router_api_key: str = ""
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def database_url(self) -> str:
