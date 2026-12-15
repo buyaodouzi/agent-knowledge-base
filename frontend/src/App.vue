@@ -74,6 +74,7 @@ import {
   Cpu,
   DataAnalysis,
   Document,
+  DocumentChecked,
   Folder,
   FolderOpened,
   Lock,
@@ -130,6 +131,7 @@ const menuItems: MenuItem[] = [
   { label: '多 Agent 编排', path: '/orchestrations', icon: Share },
   { label: '额度管理', path: '/quota', icon: Coin },
   { label: '容器管理', path: '/containers', icon: Box },
+  { label: '审计日志', path: '/audit-logs', icon: DocumentChecked },
   {
     label: '监控中心',
     icon: Monitor,

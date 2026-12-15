@@ -135,6 +135,12 @@ const routes = [
     component: () => import('@/views/ContainerManageView.vue'),
     meta: { title: '容器管理' },
   },
+  {
+    path: '/audit-logs',
+    name: 'audit-logs',
+    component: () => import('@/views/AuditLogView.vue'),
+    meta: { title: '审计日志' },
+  },
 ]
 
 const router = createRouter({
