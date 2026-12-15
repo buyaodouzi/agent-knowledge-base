@@ -1,0 +1,11 @@
+{
+  "command": "python",
+  "args": ["server.py"],
+  "env": {
+    "MYSQL_HOST": "mysql",
+    "MYSQL_PORT": "3306",
+    "MYSQL_USER": "kb_user",
+    "MYSQL_PASSWORD": "改成真实密码",
+    "MYSQL_DATABASE": "agent_kb"
+  }
+}

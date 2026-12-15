@@ -1,0 +1,7 @@
+{
+  "command": "python",
+  "args": ["server.py"],
+  "env": {
+    "GIT_REPO_DIR": "/path/to/your/repo"
+  }
+}
