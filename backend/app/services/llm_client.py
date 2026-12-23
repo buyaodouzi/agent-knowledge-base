@@ -67,11 +67,15 @@ async def chat(
     messages: list[dict],
     *,
     cfg: dict[str, Any],
-    temperature: float | None = None,
-    max_tokens: int = 2048,
+    temperature: float | None = settings.llm_temperature,
+    max_tokens: int = settings.llm_max_tokens,
     timeout: float = 120.0,
 ) -> str | None:
-    """调用对话模型，返回回复文本；失败返回 None。"""
+    """调用对话模型，返回回复文本；失败返回 None。
+
+    温度与最大生成长度默认读 settings（.env 可统一配置）；显式传参可覆盖。
+    本地 Ollama（provider=="ollama"）额外透传 num_ctx=settings.llm_context。
+    """
     url = f"{cfg['base_url']}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if cfg.get("api_key"):
@@ -83,6 +87,8 @@ async def chat(
     }
     if temperature is not None:
         body["temperature"] = temperature
+    if cfg.get("provider") == "ollama" and settings.llm_context > 0:
+        body["num_ctx"] = settings.llm_context
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, headers=headers, json=body)

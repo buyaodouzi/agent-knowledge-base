@@ -49,6 +49,12 @@ MODEL_CATALOG: list[dict] = [
             {"name": "glm-4-flash", "input_price": 0.10, "output_price": 0.30},
         ],
     },
+    {
+        "provider": "Ollama",
+        "api_base": "http://host.docker.internal:11434/v1",
+        # 本地模型没有固定清单：前端据此提供「手动输入模型名」入口（如 qwen3:32b / bge-m3）
+        "models": [],
+    },
 ]
 
 

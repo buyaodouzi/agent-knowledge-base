@@ -48,21 +48,24 @@
             <el-option v-for="v in vendorOptions" :key="v" :label="v" :value="v" />
           </el-select>
         </el-form-item>
-        <el-form-item label="模型">
-          <div class="model-list">
-            <template v-if="modelOptions.length">
-              <el-tag v-for="m in modelOptions" :key="m" size="small" class="model-tag">{{ m }}</el-tag>
-            </template>
-            <span v-else class="model-empty">该厂商暂无模型</span>
+        <el-form-item label="模型" required>
+          <div v-if="modelOptions.length" class="model-list">
+            <el-tag v-for="m in modelOptions" :key="m" size="small" class="model-tag">{{ m }}</el-tag>
           </div>
+          <el-input
+            v-else
+            v-model="createForm.customModel"
+            placeholder="输入模型名，如 qwen3:32b / bge-m3"
+          />
+          <div v-if="!modelOptions.length" class="model-hint">本地 / 自定义厂商需手动输入模型名</div>
         </el-form-item>
-        <el-form-item label="密钥" required>
+        <el-form-item label="密钥">
           <el-input
             v-model="createForm.apiKey"
             type="text"
             :class="{ 'masked-input': !revealCreateKey }"
             autocomplete="off"
-            placeholder="请输入 API Key（加密存储）"
+            placeholder="API Key（加密存储，本地模型可留空）"
           >
             <template #suffix>
               <el-icon class="eye-toggle" @click="revealCreateKey = !revealCreateKey">
@@ -161,7 +164,7 @@ onMounted(load)
 
 // ---------- 新增（按厂商批量入库）----------
 const createVisible = ref(false)
-const createForm = reactive({ vendor: '', apiKey: '' })
+const createForm = reactive({ vendor: '', apiKey: '', customModel: '' })
 const revealCreateKey = ref(false)
 
 const modelOptions = computed(() => vendorModels.value[createForm.vendor] ?? [])
@@ -169,6 +172,7 @@ const modelOptions = computed(() => vendorModels.value[createForm.vendor] ?? [])
 function openCreate() {
   createForm.vendor = catalog.value[0]?.provider ?? ''
   createForm.apiKey = ''
+  createForm.customModel = ''
   revealCreateKey.value = false
   createVisible.value = true
 }
@@ -178,20 +182,33 @@ async function confirmCreate() {
     ElMessage.warning('请选择厂商')
     return
   }
-  if (!createForm.apiKey) {
-    ElMessage.warning('请输入密钥')
-    return
-  }
   const models = vendorModels.value[createForm.vendor] ?? []
-  if (models.length === 0) {
-    ElMessage.warning('该厂商暂无模型')
-    return
-  }
-  // 过滤掉已存在的模型，避免重复入库
   const existing = new Set(
     rows.value.filter((r) => r.provider === createForm.vendor).map((r) => r.model),
   )
-  const toCreate = models.filter((m) => !existing.has(m))
+
+  let toCreate: string[]
+  if (models.length > 0) {
+    // 目录厂商（云）：批量入库该厂商全部未存在的模型；需要 API Key
+    if (!createForm.apiKey) {
+      ElMessage.warning('请输入密钥')
+      return
+    }
+    toCreate = models.filter((m) => !existing.has(m))
+  } else {
+    // 本地 / 自定义厂商（如 Ollama）：手动输入单个模型名；Key 可留空
+    const name = createForm.customModel.trim()
+    if (!name) {
+      ElMessage.warning('请输入模型名')
+      return
+    }
+    if (existing.has(name)) {
+      ElMessage.info('该模型已存在')
+      return
+    }
+    toCreate = [name]
+  }
+
   if (toCreate.length === 0) {
     ElMessage.info('该厂商的模型已全部存在')
     createVisible.value = false
@@ -204,7 +221,7 @@ async function confirmCreate() {
           provider: createForm.vendor,
           model: m,
           api_base: vendorApiBase.value[createForm.vendor] ?? '',
-          api_key: createForm.apiKey,
+          api_key: createForm.apiKey || undefined,
         }),
       ),
     )
@@ -286,6 +303,11 @@ function onDelete(row: LlmProvider) {
 }
 .model-list {
   min-height: 24px;
+}
+.model-hint {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  margin-top: 4px;
 }
 .model-tag {
   margin-right: 6px;
