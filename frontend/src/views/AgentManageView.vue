@@ -82,7 +82,9 @@
           <el-input v-model="form.system_prompt" type="textarea" :rows="3" placeholder="人设 / 角色 / 约束" />
         </el-form-item>
         <el-form-item label="温度">
-          <el-input-number v-model="form.temperature" :min="0" :max="2" :step="0.1" :precision="1" style="width: 160px" />
+          <el-select v-model="form.temperature" placeholder="采样温度" style="width: 100%">
+            <el-option v-for="t in tempOptions" :key="t.v" :label="t.label" :value="t.v" />
+          </el-select>
         </el-form-item>
         <el-form-item label="内置工具">
           <el-select v-model="form.tool_ids" multiple placeholder="选择内置工具" style="width: 100%">
@@ -142,6 +144,19 @@ const tools = ref<AgentTool[]>([])
 const skills = ref<CatalogItem[]>([])
 const mcps = ref<CatalogItem[]>([])
 const kbs = ref<KnowledgeBaseItem[]>([])
+
+// Agent 采样温度下拉（温度越低越稳定——客服类；越高越发散——创意类）
+const tempOptions = [
+  { v: 0, label: '0 —— 最稳定（客服类 Agent）' },
+  { v: 0.1, label: '0.1 —— 较稳定（合规/查询类）' },
+  { v: 0.2, label: '0.2 —— 偏稳定（知识问答）' },
+  { v: 0.3, label: '0.3 —— 均衡偏稳' },
+  { v: 0.5, label: '0.5 —— 均衡（通用助手）' },
+  { v: 0.7, label: '0.7 —— 较灵活（默认）' },
+  { v: 1.0, label: '1.0 —— 灵活（创意写作）' },
+  { v: 1.5, label: '1.5 —— 很灵活（头脑风暴）' },
+  { v: 2.0, label: '2.0 —— 最发散（创意类 Agent）' },
+]
 
 const publishedSkills = computed(() => skills.value.filter((s) => s.status === 'published'))
 const publishedMcps = computed(() => mcps.value.filter((m) => m.status === 'published'))

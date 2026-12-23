@@ -265,7 +265,6 @@ export interface LlmProvider {
   has_key: boolean
   api_key_masked: string
   dimension: number | null
-  temperature: number | null
   num_ctx: number | null
   is_default: number
   enabled: number
@@ -282,7 +281,6 @@ export function createLlmProvider(payload: {
   model: string
   api_base?: string | null
   api_key?: string | null
-  temperature?: number | null
   num_ctx?: number | null
   is_default?: number
   enabled?: number
@@ -297,7 +295,6 @@ export function updateLlmProvider(
     model: string
     api_base: string | null
     api_key: string | null
-    temperature: number | null
     num_ctx: number | null
     is_default: number
     enabled: number

@@ -50,7 +50,6 @@ async def resolve_chat_config(db: AsyncSession) -> dict[str, Any] | None:
             "base_url": base.rstrip("/"),
             "api_key": decrypt_secret(row.api_key_encrypted) or "",
             "provider": row.provider,
-            "temperature": row.temperature,  # 按模型覆盖温度；None=用全局默认
             "num_ctx": row.num_ctx,  # 按模型覆盖上下文；None=用全局默认
         }
 
@@ -61,7 +60,6 @@ async def resolve_chat_config(db: AsyncSession) -> dict[str, Any] | None:
             "base_url": settings.llm_base_url.rstrip("/"),
             "api_key": settings.llm_api_key,
             "provider": settings.llm_provider,
-            "temperature": None,
             "num_ctx": None,
         }
     return None
@@ -77,13 +75,11 @@ async def chat(
 ) -> str | None:
     """调用对话模型，返回回复文本；失败返回 None。
 
-    温度与上下文按「显式传参 → cfg 按模型覆盖 → settings 全局默认」三级解析：
-    - temperature：显式传参优先，其次 cfg["temperature"]，最后 settings.llm_temperature
+    温度与上下文解析：
+    - temperature：显式传参优先，否则 settings.llm_temperature（全局默认）
     - num_ctx（仅 Ollama）：cfg["num_ctx"] 优先，否则 settings.llm_context
     """
     eff_temp = temperature
-    if eff_temp is None:
-        eff_temp = cfg.get("temperature")
     if eff_temp is None:
         eff_temp = settings.llm_temperature
     eff_ctx = cfg.get("num_ctx") or settings.llm_context

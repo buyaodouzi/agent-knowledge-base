@@ -12,7 +12,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, Index, Integer, String, text
+from sqlalchemy import DateTime, Index, Integer, String, text
 from sqlalchemy.dialects.mysql import BIGINT, TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -44,9 +44,6 @@ class LlmProvider(Base):
     )
     dimension: Mapped[int | None] = mapped_column(
         Integer, comment="向量维度，仅嵌入模型使用；与 chunk.embedding_dim 对应校验"
-    )
-    temperature: Mapped[float | None] = mapped_column(
-        Float, comment="采样温度（对话模型）；NULL=用全局 LLM_TEMPERATURE 默认"
     )
     num_ctx: Mapped[int | None] = mapped_column(
         Integer, comment="上下文长度（对话模型，token 数）；NULL=用全局 LLM_CONTEXT 默认"

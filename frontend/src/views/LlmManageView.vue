@@ -86,11 +86,6 @@
             </template>
           </el-input>
         </el-form-item>
-        <el-form-item v-if="isOllama" label="温度">
-          <el-select v-model="createForm.temperature" placeholder="全局默认" clearable style="width: 100%">
-            <el-option v-for="t in tempOptions" :key="t" :label="String(t)" :value="t" />
-          </el-select>
-        </el-form-item>
         <el-form-item v-if="isOllama" label="上下文">
           <el-select v-model="createForm.num_ctx" placeholder="全局默认" clearable style="width: 100%">
             <el-option v-for="c in ctxOptions" :key="c.value" :label="c.label" :value="c.value" />
@@ -127,11 +122,6 @@
               </el-icon>
             </template>
           </el-input>
-        </el-form-item>
-        <el-form-item v-if="isEditingOllama" label="温度">
-          <el-select v-model="editForm.temperature" placeholder="全局默认" clearable style="width: 100%">
-            <el-option v-for="t in tempOptions" :key="t" :label="String(t)" :value="t" />
-          </el-select>
         </el-form-item>
         <el-form-item v-if="isEditingOllama" label="上下文">
           <el-select v-model="editForm.num_ctx" placeholder="全局默认" clearable style="width: 100%">
@@ -194,8 +184,7 @@ async function load() {
 
 onMounted(load)
 
-// ---------- 温度 / 上下文 下拉选项（仅本地 Ollama 对话模型）----------
-const tempOptions = [0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0, 1.5, 2.0]
+// ---------- 上下文下拉选项（仅本地 Ollama 对话模型；温度归 Agent 级，不在此配置）----------
 const ctxOptions = [
   { label: '2048 —— 最快、显存最低，适合短问答', value: 2048 },
   { label: '4096 —— 较短上下文', value: 4096 },
@@ -212,7 +201,6 @@ const createForm = reactive({
   vendor: '',
   apiKey: '',
   customModel: '',
-  temperature: null as number | null,
   num_ctx: null as number | null,
 })
 const revealCreateKey = ref(false)
@@ -252,7 +240,6 @@ watch(
   () => createForm.vendor,
   (v) => {
     createForm.customModel = ''
-    createForm.temperature = null
     createForm.num_ctx = null
     if (v === 'Ollama') {
       loadOllamaModels()
@@ -264,7 +251,6 @@ function openCreate() {
   createForm.vendor = catalog.value[0]?.provider ?? ''
   createForm.apiKey = ''
   createForm.customModel = ''
-  createForm.temperature = null
   createForm.num_ctx = null
   revealCreateKey.value = false
   createVisible.value = true
@@ -315,7 +301,6 @@ async function confirmCreate() {
           model: m,
           api_base: vendorApiBase.value[createForm.vendor] ?? '',
           api_key: createForm.apiKey || undefined,
-          temperature: createForm.temperature ?? undefined,
           num_ctx: createForm.num_ctx ?? undefined,
         }),
       ),
@@ -335,7 +320,6 @@ const editingRow = ref<LlmProvider | null>(null)
 const editForm = reactive({
   apiKey: '',
   enabled: true,
-  temperature: null as number | null,
   num_ctx: null as number | null,
 })
 const revealEditKey = ref(false)
@@ -346,7 +330,6 @@ function openEdit(row: LlmProvider) {
   editingRow.value = row
   editForm.apiKey = ''
   editForm.enabled = row.enabled === 1
-  editForm.temperature = row.temperature ?? null
   editForm.num_ctx = row.num_ctx ?? null
   revealEditKey.value = false
   editVisible.value = true
@@ -358,7 +341,6 @@ async function confirmEdit() {
   try {
     await updateLlmProvider(row.id, {
       api_key: editForm.apiKey || undefined,
-      temperature: isEditingOllama.value ? editForm.temperature ?? null : null,
       num_ctx: isEditingOllama.value ? editForm.num_ctx ?? null : null,
       enabled: editForm.enabled ? 1 : 0,
     })

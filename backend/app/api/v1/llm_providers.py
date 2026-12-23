@@ -36,7 +36,6 @@ def _to_out(row: LlmProvider) -> LlmProviderOut:
         has_key=bool(row.api_key_encrypted),
         api_key_masked=mask_secret(plain),
         dimension=row.dimension,
-        temperature=row.temperature,
         num_ctx=row.num_ctx,
         is_default=row.is_default,
         enabled=row.enabled,
@@ -102,7 +101,6 @@ async def create_provider(
         model=payload.model,
         api_base=payload.api_base,
         api_key_encrypted=encrypt_secret(payload.api_key),
-        temperature=payload.temperature,
         num_ctx=payload.num_ctx,
         is_default=payload.is_default,
         enabled=payload.enabled,
@@ -132,8 +130,6 @@ async def update_provider(
         row.api_base = payload.api_base
     if payload.api_key:
         row.api_key_encrypted = encrypt_secret(payload.api_key)
-    if "temperature" in payload.model_fields_set:
-        row.temperature = payload.temperature
     if "num_ctx" in payload.model_fields_set:
         row.num_ctx = payload.num_ctx
     if payload.is_default is not None:

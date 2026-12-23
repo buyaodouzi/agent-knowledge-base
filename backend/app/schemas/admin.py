@@ -117,7 +117,6 @@ class LlmProviderOut(BaseModel):
     has_key: bool
     api_key_masked: str
     dimension: int | None
-    temperature: float | None = None
     num_ctx: int | None = None
     is_default: int
     enabled: int
@@ -131,7 +130,6 @@ class LlmProviderCreate(BaseModel):
     model: str
     api_base: str | None = None
     api_key: str | None = None
-    temperature: float | None = None  # 对话模型温度；NULL=全局默认
     num_ctx: int | None = None  # 对话模型上下文长度；NULL=全局默认
     is_default: int = 0
     enabled: int = 1
@@ -143,7 +141,6 @@ class LlmProviderUpdate(BaseModel):
     model: str | None = None
     api_base: str | None = None
     api_key: str | None = None  # 传空字符串表示不修改
-    temperature: float | None = None
     num_ctx: int | None = None
     is_default: int | None = None
     enabled: int | None = None

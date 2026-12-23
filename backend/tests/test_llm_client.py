@@ -1,4 +1,4 @@
-"""llm_client.py 单测：chat() 温度/上下文三级解析（显式传参 → cfg 覆盖 → settings 默认）。"""
+"""llm_client.py 单测：chat() 温度/上下文解析（显式传参 → settings 默认；num_ctx 按模型覆盖）。"""
 import asyncio
 
 from app.core.config import settings
@@ -36,7 +36,6 @@ def _cfg(**kw):
         "base_url": "http://x/v1",
         "api_key": "",
         "provider": "deepseek",
-        "temperature": None,
         "num_ctx": None,
     }
     base.update(kw)
@@ -56,17 +55,6 @@ def test_chat_defaults_read_settings(monkeypatch):
     assert body["max_tokens"] == settings.llm_max_tokens
 
 
-def test_chat_cfg_temperature_override(monkeypatch):
-    """cfg 里的按模型温度应覆盖 settings 全局默认。"""
-    client = _Client()
-    monkeypatch.setattr(llm_client.httpx, "AsyncClient", lambda **kw: client)
-    cfg = _cfg(model="deepseek-chat", api_key="k", provider="deepseek", temperature=0.7)
-
-    asyncio.run(llm_client.chat([{"role": "user", "content": "hi"}], cfg=cfg))
-
-    assert client.captured["body"]["temperature"] == 0.7
-
-
 def test_chat_cfg_num_ctx_override(monkeypatch):
     """cfg 里的按模型 num_ctx 应覆盖 settings.llm_context（Ollama）。"""
     client = _Client()
@@ -84,10 +72,10 @@ def test_chat_cfg_num_ctx_override(monkeypatch):
 
 
 def test_chat_explicit_temperature_wins(monkeypatch):
-    """显式传 temperature 应优先于 cfg 按模型覆盖。"""
+    """显式传 temperature 应优先于 settings 全局默认。"""
     client = _Client()
     monkeypatch.setattr(llm_client.httpx, "AsyncClient", lambda **kw: client)
-    cfg = _cfg(model="deepseek-chat", api_key="k", provider="deepseek", temperature=0.7)
+    cfg = _cfg(model="deepseek-chat", api_key="k", provider="deepseek")
 
     asyncio.run(
         llm_client.chat([{"role": "user", "content": "hi"}], cfg=cfg, temperature=0.1)
