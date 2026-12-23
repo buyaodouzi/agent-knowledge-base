@@ -86,31 +86,15 @@
             </template>
           </el-input>
         </el-form-item>
-        <el-form-item label="温度">
-          <el-input-number
-            v-model="createForm.temperature"
-            :min="0"
-            :max="2"
-            :step="0.1"
-            :precision="1"
-            clearable
-            controls-position="right"
-            style="width: 100%"
-            placeholder="留空=全局默认"
-          />
-          <div class="model-hint">采样温度，留空使用全局默认</div>
+        <el-form-item v-if="isOllama" label="温度">
+          <el-select v-model="createForm.temperature" placeholder="全局默认" clearable style="width: 100%">
+            <el-option v-for="t in tempOptions" :key="t" :label="String(t)" :value="t" />
+          </el-select>
         </el-form-item>
-        <el-form-item label="上下文">
-          <el-input-number
-            v-model="createForm.num_ctx"
-            :min="0"
-            :step="512"
-            clearable
-            controls-position="right"
-            style="width: 100%"
-            placeholder="留空=全局默认"
-          />
-          <div class="model-hint">上下文长度（token），留空使用全局默认；仅本地 Ollama 生效</div>
+        <el-form-item v-if="isOllama" label="上下文">
+          <el-select v-model="createForm.num_ctx" placeholder="全局默认" clearable style="width: 100%">
+            <el-option v-for="c in ctxOptions" :key="c.value" :label="c.label" :value="c.value" />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -144,31 +128,15 @@
             </template>
           </el-input>
         </el-form-item>
-        <el-form-item label="温度">
-          <el-input-number
-            v-model="editForm.temperature"
-            :min="0"
-            :max="2"
-            :step="0.1"
-            :precision="1"
-            clearable
-            controls-position="right"
-            style="width: 100%"
-            placeholder="留空=全局默认"
-          />
-          <div class="model-hint">采样温度，留空使用全局默认</div>
+        <el-form-item v-if="isEditingOllama" label="温度">
+          <el-select v-model="editForm.temperature" placeholder="全局默认" clearable style="width: 100%">
+            <el-option v-for="t in tempOptions" :key="t" :label="String(t)" :value="t" />
+          </el-select>
         </el-form-item>
-        <el-form-item label="上下文">
-          <el-input-number
-            v-model="editForm.num_ctx"
-            :min="0"
-            :step="512"
-            clearable
-            controls-position="right"
-            style="width: 100%"
-            placeholder="留空=全局默认"
-          />
-          <div class="model-hint">上下文长度（token），留空使用全局默认；仅本地 Ollama 生效</div>
+        <el-form-item v-if="isEditingOllama" label="上下文">
+          <el-select v-model="editForm.num_ctx" placeholder="全局默认" clearable style="width: 100%">
+            <el-option v-for="c in ctxOptions" :key="c.value" :label="c.label" :value="c.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="editForm.enabled" active-text="启用" inactive-text="停用" />
@@ -226,6 +194,18 @@ async function load() {
 
 onMounted(load)
 
+// ---------- 温度 / 上下文 下拉选项（仅本地 Ollama 对话模型）----------
+const tempOptions = [0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0, 1.5, 2.0]
+const ctxOptions = [
+  { label: '2048 —— 最快、显存最低，适合短问答', value: 2048 },
+  { label: '4096 —— 较短上下文', value: 4096 },
+  { label: '8192 —— 中等，适合一般文档', value: 8192 },
+  { label: '16384 —— 适合较长文档', value: 16384 },
+  { label: '32768 —— 长文档/长对话，更耗显存', value: 32768 },
+  { label: '65536 —— 很长上下文，显存占用高、速度慢', value: 65536 },
+  { label: '131072 —— 最大上下文，最慢、显存最高', value: 131072 },
+]
+
 // ---------- 新增（按厂商批量入库）----------
 const createVisible = ref(false)
 const createForm = reactive({
@@ -272,6 +252,8 @@ watch(
   () => createForm.vendor,
   (v) => {
     createForm.customModel = ''
+    createForm.temperature = null
+    createForm.num_ctx = null
     if (v === 'Ollama') {
       loadOllamaModels()
     }
@@ -357,6 +339,7 @@ const editForm = reactive({
   num_ctx: null as number | null,
 })
 const revealEditKey = ref(false)
+const isEditingOllama = computed(() => editingRow.value?.provider === 'Ollama')
 
 function openEdit(row: LlmProvider) {
   editingId.value = row.id
@@ -375,8 +358,8 @@ async function confirmEdit() {
   try {
     await updateLlmProvider(row.id, {
       api_key: editForm.apiKey || undefined,
-      temperature: editForm.temperature ?? null,
-      num_ctx: editForm.num_ctx ?? null,
+      temperature: isEditingOllama.value ? editForm.temperature ?? null : null,
+      num_ctx: isEditingOllama.value ? editForm.num_ctx ?? null : null,
       enabled: editForm.enabled ? 1 : 0,
     })
     ElMessage.success('已保存')
