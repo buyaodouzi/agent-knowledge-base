@@ -86,6 +86,32 @@
             </template>
           </el-input>
         </el-form-item>
+        <el-form-item label="温度">
+          <el-input-number
+            v-model="createForm.temperature"
+            :min="0"
+            :max="2"
+            :step="0.1"
+            :precision="1"
+            clearable
+            controls-position="right"
+            style="width: 100%"
+            placeholder="留空=全局默认"
+          />
+          <div class="model-hint">采样温度，留空使用全局默认</div>
+        </el-form-item>
+        <el-form-item label="上下文">
+          <el-input-number
+            v-model="createForm.num_ctx"
+            :min="0"
+            :step="512"
+            clearable
+            controls-position="right"
+            style="width: 100%"
+            placeholder="留空=全局默认"
+          />
+          <div class="model-hint">上下文长度（token），留空使用全局默认；仅本地 Ollama 生效</div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
@@ -117,6 +143,32 @@
               </el-icon>
             </template>
           </el-input>
+        </el-form-item>
+        <el-form-item label="温度">
+          <el-input-number
+            v-model="editForm.temperature"
+            :min="0"
+            :max="2"
+            :step="0.1"
+            :precision="1"
+            clearable
+            controls-position="right"
+            style="width: 100%"
+            placeholder="留空=全局默认"
+          />
+          <div class="model-hint">采样温度，留空使用全局默认</div>
+        </el-form-item>
+        <el-form-item label="上下文">
+          <el-input-number
+            v-model="editForm.num_ctx"
+            :min="0"
+            :step="512"
+            clearable
+            controls-position="right"
+            style="width: 100%"
+            placeholder="留空=全局默认"
+          />
+          <div class="model-hint">上下文长度（token），留空使用全局默认；仅本地 Ollama 生效</div>
         </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="editForm.enabled" active-text="启用" inactive-text="停用" />
@@ -176,7 +228,13 @@ onMounted(load)
 
 // ---------- 新增（按厂商批量入库）----------
 const createVisible = ref(false)
-const createForm = reactive({ vendor: '', apiKey: '', customModel: '' })
+const createForm = reactive({
+  vendor: '',
+  apiKey: '',
+  customModel: '',
+  temperature: null as number | null,
+  num_ctx: null as number | null,
+})
 const revealCreateKey = ref(false)
 
 const modelOptions = computed(() => vendorModels.value[createForm.vendor] ?? [])
@@ -224,6 +282,8 @@ function openCreate() {
   createForm.vendor = catalog.value[0]?.provider ?? ''
   createForm.apiKey = ''
   createForm.customModel = ''
+  createForm.temperature = null
+  createForm.num_ctx = null
   revealCreateKey.value = false
   createVisible.value = true
 }
@@ -273,6 +333,8 @@ async function confirmCreate() {
           model: m,
           api_base: vendorApiBase.value[createForm.vendor] ?? '',
           api_key: createForm.apiKey || undefined,
+          temperature: createForm.temperature ?? undefined,
+          num_ctx: createForm.num_ctx ?? undefined,
         }),
       ),
     )
@@ -288,7 +350,12 @@ async function confirmCreate() {
 const editVisible = ref(false)
 const editingId = ref<number | null>(null)
 const editingRow = ref<LlmProvider | null>(null)
-const editForm = reactive({ apiKey: '', enabled: true })
+const editForm = reactive({
+  apiKey: '',
+  enabled: true,
+  temperature: null as number | null,
+  num_ctx: null as number | null,
+})
 const revealEditKey = ref(false)
 
 function openEdit(row: LlmProvider) {
@@ -296,6 +363,8 @@ function openEdit(row: LlmProvider) {
   editingRow.value = row
   editForm.apiKey = ''
   editForm.enabled = row.enabled === 1
+  editForm.temperature = row.temperature ?? null
+  editForm.num_ctx = row.num_ctx ?? null
   revealEditKey.value = false
   editVisible.value = true
 }
@@ -306,6 +375,8 @@ async function confirmEdit() {
   try {
     await updateLlmProvider(row.id, {
       api_key: editForm.apiKey || undefined,
+      temperature: editForm.temperature ?? null,
+      num_ctx: editForm.num_ctx ?? null,
       enabled: editForm.enabled ? 1 : 0,
     })
     ElMessage.success('已保存')

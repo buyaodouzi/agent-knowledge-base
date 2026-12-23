@@ -50,6 +50,8 @@ async def resolve_chat_config(db: AsyncSession) -> dict[str, Any] | None:
             "base_url": base.rstrip("/"),
             "api_key": decrypt_secret(row.api_key_encrypted) or "",
             "provider": row.provider,
+            "temperature": row.temperature,  # 按模型覆盖温度；None=用全局默认
+            "num_ctx": row.num_ctx,  # 按模型覆盖上下文；None=用全局默认
         }
 
     # 回退：环境变量配置的对话模型
@@ -59,6 +61,8 @@ async def resolve_chat_config(db: AsyncSession) -> dict[str, Any] | None:
             "base_url": settings.llm_base_url.rstrip("/"),
             "api_key": settings.llm_api_key,
             "provider": settings.llm_provider,
+            "temperature": None,
+            "num_ctx": None,
         }
     return None
 
@@ -67,15 +71,23 @@ async def chat(
     messages: list[dict],
     *,
     cfg: dict[str, Any],
-    temperature: float | None = settings.llm_temperature,
+    temperature: float | None = None,
     max_tokens: int = settings.llm_max_tokens,
     timeout: float = 120.0,
 ) -> str | None:
     """调用对话模型，返回回复文本；失败返回 None。
 
-    温度与最大生成长度默认读 settings（.env 可统一配置）；显式传参可覆盖。
-    本地 Ollama（provider=="ollama"）额外透传 num_ctx=settings.llm_context。
+    温度与上下文按「显式传参 → cfg 按模型覆盖 → settings 全局默认」三级解析：
+    - temperature：显式传参优先，其次 cfg["temperature"]，最后 settings.llm_temperature
+    - num_ctx（仅 Ollama）：cfg["num_ctx"] 优先，否则 settings.llm_context
     """
+    eff_temp = temperature
+    if eff_temp is None:
+        eff_temp = cfg.get("temperature")
+    if eff_temp is None:
+        eff_temp = settings.llm_temperature
+    eff_ctx = cfg.get("num_ctx") or settings.llm_context
+
     url = f"{cfg['base_url']}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if cfg.get("api_key"):
@@ -85,10 +97,10 @@ async def chat(
         "messages": messages,
         "max_tokens": max_tokens,
     }
-    if temperature is not None:
-        body["temperature"] = temperature
-    if cfg.get("provider") == "ollama" and settings.llm_context > 0:
-        body["num_ctx"] = settings.llm_context
+    if eff_temp is not None:
+        body["temperature"] = eff_temp
+    if cfg.get("provider") == "ollama" and eff_ctx > 0:
+        body["num_ctx"] = eff_ctx
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, headers=headers, json=body)
