@@ -4,6 +4,7 @@ Key 安全：api_key_encrypted 存 Fernet 密文，管理界面只回显后 4 �
 """
 from __future__ import annotations
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,12 @@ from app.models import LlmProvider, UserLogin
 from app.schemas.admin import LlmProviderCreate, LlmProviderOut, LlmProviderUpdate, ModelCatalogItem
 
 router = APIRouter()
+
+# 本地 Ollama 入口地址（与 model_catalog 的 Ollama 条目保持一致，backend 在 Docker 内走 host.docker.internal）
+_OLLAMA_API_BASE = next(
+    (e["api_base"] for e in MODEL_CATALOG if e["provider"] == "Ollama"),
+    "http://host.docker.internal:11434/v1",
+)
 
 
 def _to_out(row: LlmProvider) -> LlmProviderOut:
@@ -60,6 +67,25 @@ async def get_catalog(
         )
         for e in MODEL_CATALOG
     ]
+
+
+@router.get("/ollama-models")
+async def list_ollama_models(
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> dict:
+    """查询本地 Ollama 已拉取的模型（GET /api/tags），供「新增模型」弹窗下拉展示。"""
+    # Ollama 原生 API 在根路径（/api/tags），OpenAI 兼容端点才在 /v1 下
+    host = _OLLAMA_API_BASE.rsplit("/v1", 1)[0]
+    url = f"{host}/api/tags"
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:  # noqa: BLE001 —— Ollama 不可达时向前端明确报错
+        raise HTTPException(502, f"无法连接本地 Ollama：{exc}") from exc
+    models = [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
+    return {"models": [m for m in models if m]}
 
 
 @router.post("", response_model=LlmProviderOut)

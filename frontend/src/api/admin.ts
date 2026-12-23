@@ -312,6 +312,9 @@ export interface ModelCatalogItem {
 export function getLlmCatalog() {
   return http.get<ModelCatalogItem[]>('/llm-providers/catalog').then((r) => r.data)
 }
+export function getOllamaModels() {
+  return http.get<{ models: string[] }>('/llm-providers/ollama-models').then((r) => r.data.models)
+}
 
 export function getUserModels(userId: number) {
   return http.get<number[]>(`/users/${userId}/models`).then((r) => r.data)

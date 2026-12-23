@@ -49,7 +49,18 @@
           </el-select>
         </el-form-item>
         <el-form-item label="模型" required>
-          <div v-if="modelOptions.length" class="model-list">
+          <el-select
+            v-if="isOllama"
+            v-model="createForm.customModel"
+            placeholder="选择本地 Ollama 模型"
+            :loading="ollamaLoading"
+            filterable
+            clearable
+            style="width: 100%"
+          >
+            <el-option v-for="m in ollamaModels" :key="m" :label="m" :value="m" />
+          </el-select>
+          <div v-else-if="modelOptions.length" class="model-list">
             <el-tag v-for="m in modelOptions" :key="m" size="small" class="model-tag">{{ m }}</el-tag>
           </div>
           <el-input
@@ -57,7 +68,7 @@
             v-model="createForm.customModel"
             placeholder="输入模型名，如 qwen3:32b / bge-m3"
           />
-          <div v-if="!modelOptions.length" class="model-hint">本地 / 自定义厂商需手动输入模型名</div>
+          <div v-if="modelHint" class="model-hint">{{ modelHint }}</div>
         </el-form-item>
         <el-form-item label="密钥">
           <el-input
@@ -120,13 +131,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Hide, View } from '@element-plus/icons-vue'
 import {
   createLlmProvider,
   deleteLlmProvider,
   getLlmCatalog,
+  getOllamaModels,
   listLlmProviders,
   updateLlmProvider,
   type LlmProvider,
@@ -168,6 +180,45 @@ const createForm = reactive({ vendor: '', apiKey: '', customModel: '' })
 const revealCreateKey = ref(false)
 
 const modelOptions = computed(() => vendorModels.value[createForm.vendor] ?? [])
+const isOllama = computed(() => createForm.vendor === 'Ollama')
+
+const ollamaModels = ref<string[]>([])
+const ollamaLoading = ref(false)
+const ollamaError = ref(false)
+
+const modelHint = computed(() => {
+  if (isOllama.value) {
+    if (ollamaLoading.value) return ''
+    if (ollamaError.value) {
+      return '无法连接本地 Ollama（请确认 Ollama 已启动且 backend 可访问 host.docker.internal:11434）'
+    }
+    return ollamaModels.value.length ? '' : '本地 Ollama 暂无模型'
+  }
+  return modelOptions.value.length ? '' : '本地 / 自定义厂商需手动输入模型名'
+})
+
+async function loadOllamaModels() {
+  ollamaLoading.value = true
+  ollamaError.value = false
+  ollamaModels.value = []
+  try {
+    ollamaModels.value = await getOllamaModels()
+  } catch {
+    ollamaError.value = true
+  } finally {
+    ollamaLoading.value = false
+  }
+}
+
+watch(
+  () => createForm.vendor,
+  (v) => {
+    createForm.customModel = ''
+    if (v === 'Ollama') {
+      loadOllamaModels()
+    }
+  },
+)
 
 function openCreate() {
   createForm.vendor = catalog.value[0]?.provider ?? ''
