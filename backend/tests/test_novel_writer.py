@@ -27,7 +27,10 @@ def test_build_system_injects_all_ledgers():
     w = novel_writer
     project = NovelProject(name="测试之书", genre="玄幻")
     ledgers = {
-        "characters": [NovelCharacter(name="主角", personality="坚毅", abilities="无", arc="成长")],
+        "characters": [NovelCharacter(
+            name="主角", personality="坚毅", abilities="无", arc="成长",
+            relationships=[{"target": "宿敌", "relation": "仇敌", "note": "灭门之仇"}],
+        )],
         "facts": [NovelFact(fact_key="father_alive", value="false")],
         "foreshadows": [NovelForeshadow(name="神秘玉佩", planted_chapter=1, status=0)],
         "chapters": [NovelChapter(chapter_no=1, title="开端", summary="主角觉醒")],
@@ -39,7 +42,53 @@ def test_build_system_injects_all_ledgers():
     assert "father_alive" in s and "false" in s
     assert "神秘玉佩" in s
     assert "第 1 章" in s
+    # 关系图谱注入
+    assert "宿敌" in s and "仇敌" in s and "灭门之仇" in s
+
+
+def test_fmt_relationships():
+    w = novel_writer
+    rels = [{"target": "李四", "relation": "宿敌"}, {"target": "王五", "relation": "盟友", "note": "暗中相助"}]
+    assert w._fmt_relationships(rels) == "李四（宿敌）；王五（盟友）：暗中相助"
+    # 缺 target 的脏数据跳过
+    assert w._fmt_relationships([{"relation": "x"}]) == ""
+    assert w._fmt_relationships([]) == ""
 
 
 def test_advance_is_async_generator():
     assert inspect.isasyncgenfunction(novel_writer.advance)
+
+
+def _mk_chapter(no: int) -> NovelChapter:
+    return NovelChapter(chapter_no=no, title=f"章{no}", summary=f"第{no}章摘要" * 10)
+
+
+def test_build_chapter_summaries_tiers():
+    w = novel_writer
+    # 20 章完成，写第 21 章
+    chapters = [_mk_chapter(i) for i in range(1, 21)]
+    blocks = w._build_chapter_summaries(chapters, 21)
+    text = "\n".join(blocks)
+    # 更早章节折叠（1~11 章）
+    assert "更早章节" in text and "11 章" in text
+    # 早前章节一行梗概（12~18 章）——第 18 章在 [18,20] 区间
+    assert "早前章节梗概" in text
+    assert "第 18 章" in text
+    # 最近 3 章全文（19/20/21? 已完成 19、20）
+    assert "最近章节摘要" in text
+    assert "第 20 章" in text
+    # 更早的章正文摘要不应完整出现
+    assert "第1章摘要" not in text and "第 5 章《章5》" not in text
+
+
+def test_build_chapter_summaries_small():
+    w = novel_writer
+    chapters = [_mk_chapter(1), _mk_chapter(2)]
+    blocks = w._build_chapter_summaries(chapters, 3)
+    text = "\n".join(blocks)
+    assert "最近章节摘要" in text
+    assert "更早章节" not in text and "早前章节梗概" not in text
+
+
+def test_build_chapter_summaries_empty():
+    assert novel_writer._build_chapter_summaries([], 1) == []

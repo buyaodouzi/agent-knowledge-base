@@ -45,6 +45,55 @@ def _next_pointers(stage: str, chapter: int) -> tuple[str, int]:
     return nxt, nchapter
 
 
+def _build_chapter_summaries(chapters: list, current_chapter: int) -> list[str]:
+    """分级压缩章节摘要，保持上下文常量级（不随章数增长）。
+
+    最近 3 章全文摘要；再往前 7 章一行梗概；更早的章折叠为一行前情提示
+    （硬事实由事实台账承载，章节摘要只负责近期连贯性）。
+    """
+    if not chapters:
+        return []
+    cur = current_chapter or 0
+    recent: list[str] = []
+    mid: list[str] = []
+    old = 0
+    for c in chapters:
+        no = c.chapter_no
+        title = c.title or ""
+        summary = (c.summary or "").strip()
+        if no >= cur - 3:
+            recent.append(f"- 第 {no} 章《{title}》：{summary}")
+        elif no >= cur - 10:
+            mid.append(f"- 第 {no} 章《{title}》：{summary[:60]}")
+        else:
+            old += 1
+    lines: list[str] = []
+    if old:
+        lines.append(f"【更早章节】共 {old} 章，细节已并入事实台账，此处略")
+    if mid:
+        lines.append("【早前章节梗概】\n" + "\n".join(mid))
+    if recent:
+        lines.append("【最近章节摘要】\n" + "\n".join(recent))
+    return lines
+
+
+def _fmt_relationships(rels: list) -> str:
+    """把人物关系 JSON 转成确定性一行（关系图谱注入，非语义召回）。"""
+    out: list[str] = []
+    for r in rels:
+        if not isinstance(r, dict):
+            continue
+        target = r.get("target")
+        relation = r.get("relation")
+        if not target:
+            continue
+        seg = f"{target}（{relation}）" if relation else target
+        if r.get("note"):
+            seg += f"：{r['note']}"
+        out.append(seg)
+    return "；".join(out)
+
+
 def _build_system(project: NovelProject, ledgers: dict) -> str:
     """组装台账上下文 system 提示（确定性键注入，非语义召回）。"""
     parts: list[str] = [
@@ -60,6 +109,7 @@ def _build_system(project: NovelProject, ledgers: dict) -> str:
     if chars:
         lines = "\n".join(
             f"- {c.name}：{c.personality or ''}；能力：{c.abilities or ''}；人物弧线：{c.arc or ''}"
+            + (f"；关系：{_fmt_relationships(c.relationships)}" if c.relationships else "")
             for c in chars
         )
         parts.append(f"【人物库】\n{lines}")
@@ -76,11 +126,7 @@ def _build_system(project: NovelProject, ledgers: dict) -> str:
         )
         parts.append(f"【伏笔台账】\n{lines}")
     chapters = ledgers["chapters"]
-    if chapters:
-        lines = "\n".join(
-            f"- 第 {c.chapter_no} 章《{c.title or ''}》：{c.summary or ''}" for c in chapters
-        )
-        parts.append(f"【已完成章节摘要】\n{lines}")
+    parts.extend(_build_chapter_summaries(chapters, project.current_chapter))
     return "\n\n".join(parts)
 
 
