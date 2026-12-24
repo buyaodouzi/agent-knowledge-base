@@ -27,6 +27,18 @@ from app.services import llm_client
 # 8 环节顺序（与 novel_project.current_stage 对齐）
 STAGE_ORDER = ["构思", "深化构思", "人物种子", "全书规划", "章节框架", "初稿", "审查", "定稿"]
 
+# 各环「专业化角色」：多 Agent 编排以角色化 system 提示落地（每环一个专属心智）
+_STAGE_ROLES = {
+    "构思": "创意策划人",
+    "深化构思": "文风设计师",
+    "人物种子": "角色塑造师",
+    "全书规划": "故事架构师",
+    "章节框架": "情节设计师",
+    "初稿": "文采斐然的小说家",
+    "审查": "严格的资深编辑",
+    "定稿": "精益求精的定稿作家",
+}
+
 # 创意写作温度（高于知识加工，保证文采；与 Agent 级温度语义一致）
 NOVEL_TEMPERATURE = 1.1
 # 章节正文单次最大 token（长篇正文，需大于默认 2048）
@@ -96,8 +108,9 @@ def _fmt_relationships(rels: list) -> str:
 
 def _build_system(project: NovelProject, ledgers: dict) -> str:
     """组装台账上下文 system 提示（确定性键注入，非语义召回）。"""
+    role = _STAGE_ROLES.get(project.current_stage or "", "专业长篇小说作家")
     parts: list[str] = [
-        f"你是一名经验丰富的专业长篇小说作家，正在创作《{project.name}》"
+        f"你是一名{role}，正在创作《{project.name}》"
         + (f"（题材：{project.genre}）" if project.genre else "")
         + "。你必须严格遵循以下既定设定，保证全书人物、事实、伏笔前后一致，绝不矛盾。"
     ]

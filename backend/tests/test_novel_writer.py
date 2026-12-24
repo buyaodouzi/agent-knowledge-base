@@ -55,6 +55,15 @@ def test_fmt_relationships():
     assert w._fmt_relationships([]) == ""
 
 
+def test_build_system_role_aware():
+    w = novel_writer
+    empty = {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+    assert "严格的资深编辑" in w._build_system(NovelProject(name="书", current_stage="审查"), empty)
+    assert "文采斐然的小说家" in w._build_system(NovelProject(name="书", current_stage="初稿"), empty)
+    # 未知环节回退默认角色
+    assert "专业长篇小说作家" in w._build_system(NovelProject(name="书", current_stage=None), empty)
+
+
 def test_advance_is_async_generator():
     assert inspect.isasyncgenfunction(novel_writer.advance)
 
