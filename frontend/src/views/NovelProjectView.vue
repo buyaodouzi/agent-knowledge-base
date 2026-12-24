@@ -41,8 +41,11 @@
             <el-table-column prop="personality" label="性格" min-width="180" show-overflow-tooltip />
             <el-table-column prop="abilities" label="能力" min-width="140" show-overflow-tooltip />
             <el-table-column prop="arc" label="人物弧线" min-width="180" show-overflow-tooltip />
-            <el-table-column label="关系" width="90">
-              <template #default="{ row }">{{ (row.relationships || []).length }}</template>
+            <el-table-column label="关系" width="220">
+              <template #default="{ row }">
+                <span v-if="(row.relationships || []).length" class="rel-cell">{{ fmtRel(row.relationships) }}</span>
+                <span v-else class="rel-empty">-</span>
+              </template>
             </el-table-column>
             <el-table-column label="操作" width="130" fixed="right">
               <template #default="{ row }">
@@ -266,6 +269,12 @@ function statusLabel(s: number) {
 }
 function statusType(s: number): 'info' | 'success' | 'warning' {
   return s === 0 ? 'info' : s === 1 ? 'success' : 'warning'
+}
+
+function fmtRel(rels: Array<{ target: string; relation: string; note?: string }>): string {
+  return rels
+    .map((r) => `${r.target}${r.relation ? `（${r.relation}）` : ''}`)
+    .join('、')
 }
 
 async function loadAll() {
@@ -532,4 +541,6 @@ onMounted(loadAll)
 .advance-text { white-space: pre-wrap; line-height: 1.8; font-size: 13px; padding: 12px; background: var(--el-fill-color-light); border-radius: 8px; max-height: 60vh; overflow-y: auto; margin-bottom: 12px; }
 .advance-log { font-size: 13px; color: var(--el-text-color-regular); }
 .log-line { line-height: 1.8; white-space: pre-wrap; word-break: break-all; }
+.rel-cell { font-size: 12px; color: var(--el-text-color-regular); }
+.rel-empty { color: var(--el-text-color-placeholder); }
 </style>
