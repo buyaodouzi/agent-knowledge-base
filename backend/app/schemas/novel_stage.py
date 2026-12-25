@@ -109,13 +109,21 @@ class ReviewOutput(BaseModel):
     issues: list[ReviewIssue] = Field(min_length=1)
 
 
+class BeliefChange(BaseModel):
+    """信念变化条目：fact_key 为确定性键；character 为持有该信念的角色名（可空）。"""
+
+    fact_key: str
+    content: str
+    character: str | None = None
+
+
 class FinalizeOutput(BaseModel):
     """定稿：修订正文 + 台账增量清单（A7 唯一写回者）。
 
     new_facts 元素：{fact_key, content, fact_type, source_character_id|None, source_span, belief_status}
     new_foreshadows 元素：{name, content, planted_chapter}
     recycled_foreshadows 元素：{name, recycled_note}
-    belief_changes 元素：{fact_key, content}
+    belief_changes 元素：{fact_key, content, character|None}——按角色归属写入私有信念视图（M2）
     """
 
     content: str = Field(min_length=MIN_DRAFT_CHARS)
@@ -123,7 +131,7 @@ class FinalizeOutput(BaseModel):
     new_facts: list[dict] = []
     new_foreshadows: list[dict] = []
     recycled_foreshadows: list[dict] = []
-    belief_changes: list[dict] = []
+    belief_changes: list[BeliefChange] = []
     emotion_value: float | None = None  # 章末情感值（M3 情感弧线用，可空）
 
 

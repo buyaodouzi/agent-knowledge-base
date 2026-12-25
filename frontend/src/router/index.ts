@@ -100,6 +100,12 @@ const routes = [
     meta: { title: '多 Agent 编排' },
   },
   {
+    path: '/novel-ledger',
+    name: 'novel-ledger',
+    component: () => import('@/views/NovelLedgerView.vue'),
+    meta: { title: '小说台账' },
+  },
+  {
     path: '/quota',
     name: 'quota',
     component: () => import('@/views/QuotaManageView.vue'),

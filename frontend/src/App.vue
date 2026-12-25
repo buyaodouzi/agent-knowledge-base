@@ -129,6 +129,7 @@ const menuItems: MenuItem[] = [
   { label: '工具管理', path: '/tools', icon: Tools },
   { label: 'Agent 管理', path: '/agents', icon: Avatar },
   { label: '多 Agent 编排', path: '/orchestrations', icon: Share },
+  { label: '小说台账', path: '/novel-ledger', icon: Reading },
   { label: '额度管理', path: '/quota', icon: Coin },
   { label: '容器管理', path: '/containers', icon: Box },
   { label: '审计日志', path: '/audit-logs', icon: DocumentChecked },

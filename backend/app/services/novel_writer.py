@@ -54,7 +54,7 @@ RULE_CARDS: dict[str, str] = {
     "章节框架": "你的身份：情节设计师。只输出 JSON：{title, hook 本章看点, climax 戏眼, goal 目标, conflict 冲突, turn 转折, suspense 悬念, foreshadow_plan 本场伏笔安排, deviation_note 偏离大纲原因}。四元组（goal/conflict/turn/suspense）必填；偏离大纲必须显式写 deviation_note。",
     "初稿": "你的身份：小说家。只输出第 N 章正文纯文本，≥500 字。禁止输出 JSON、禁止加任何解释或标记。正文纯文本，不负责修改设定。",
     "审查": "你的身份：审稿编辑（独立批判人格）。只输出 JSON：{verdict 通过/返修, issues 数组[{problem,position,severity 高/中/低,suggestion}]}。只提问题不改稿；审查独立于初稿，不可对同一份稿手下留情。",
-    "定稿": "你的身份：定稿作家。基于原稿与审查问题清单独立修订（新上下文，禁止沿用审查语气）。只输出 JSON：{content 修订后全文, chapter_summary 一句话梗概, new_facts 数组[{fact_key,content,fact_type}], new_foreshadows 数组[{name,content,planted_chapter}], recycled_foreshadows 数组[{name,recycled_note}], belief_changes 数组[{fact_key,content}]}。new_* 可为空数组。示例：{\"content\":\"修订后正文（≥500字）\",\"chapter_summary\":\"本章一句话\",\"new_facts\":[],\"new_foreshadows\":[],\"recycled_foreshadows\":[],\"belief_changes\":[]}",
+    "定稿": "你的身份：定稿作家。基于原稿与审查问题清单独立修订（新上下文，禁止沿用审查语气）。只输出 JSON：{content 修订后全文, chapter_summary 一句话梗概, new_facts 数组[{fact_key,content,fact_type}], new_foreshadows 数组[{name,content,planted_chapter}], recycled_foreshadows 数组[{name,recycled_note}], belief_changes 数组[{fact_key,content,character 角色名（可空）}]}。belief_changes 是本章确立/改变的角色私有信念：必须写明持有者角色名；同一主题不同角色可以各持矛盾信念（各自一条）。new_* 可为空数组。示例：{\"content\":\"修订后正文（≥500字）\",\"chapter_summary\":\"本章一句话\",\"new_facts\":[],\"new_foreshadows\":[],\"recycled_foreshadows\":[],\"belief_changes\":[{\"fact_key\":\"父亲之死真相\",\"content\":\"林昭相信父亲死于山贼之手\",\"character\":\"林昭\"}]}",
 }
 
 _STAGE_TASKS: dict[str, str] = {
@@ -211,6 +211,30 @@ async def _upsert_fact(
     return row
 
 
+def _belief_fact_key(fact_key: str, character: str | None) -> str:
+    """信念事实键归一（M2）：同主题不同角色 → 「主题@角色」共存；同主题同角色幂等覆盖。
+
+    这样「父亲之死真相@林昭」「父亲之死真相@苏青梧」可以各自持有互相矛盾的内容，
+    矛盾检测按 @ 前缀主题分组。
+    """
+    key = (fact_key or "").strip()
+    if character and key and not key.endswith(f"@{character}"):
+        key = f"{key}@{character}"
+    return key
+
+
+async def _resolve_character_id(db: AsyncSession, project_id: int, name: str) -> int | None:
+    """按角色名精确匹配人物卡，返回 id；未命中返回 None。"""
+    row = (
+        await db.execute(
+            select(NovelCharacter.id).where(
+                NovelCharacter.project_id == project_id, NovelCharacter.name == name.strip()
+            )
+        )
+    ).scalar_one_or_none()
+    return row
+
+
 async def _upsert_character(db: AsyncSession, project_id: int, c: Any) -> NovelCharacter:
     row = (
         await db.execute(
@@ -346,6 +370,16 @@ def _build_board(
         for f in world[:40]:
             lines.append(f"- {f.fact_key}：{f.content}")
 
+    # ⑧b 角色私有信念视图（M2）：按角色归属，允许互相矛盾——写作时按各角色视角使用
+    beliefs = [f for f in ledgers["facts"] if f.fact_type == 1 and f.belief_status == 0]
+    if beliefs:
+        lines.append("## ⑧b 角色私有信念（各角色各自的认知，可互相矛盾）")
+        for f in beliefs[:40]:
+            owner = next(
+                (c.name for c in ledgers["characters"] if c.id == f.source_character_id), "未知角色"
+            )
+            lines.append(f"- {owner} 相信「{f.fact_key}」：{f.content}")
+
     return "\n".join(lines)
 
 
@@ -480,10 +514,12 @@ async def _write_stage_output(
                 row.status = 1
                 row.recycled_chapter = chapter_no
                 row.recycled_note = f.get("recycled_note")
-        for f in model.belief_changes:
+        for bc in model.belief_changes:
+            char_id = await _resolve_character_id(db, project.id, bc.character) if bc.character else None
+            key = _belief_fact_key(bc.fact_key, bc.character)
             await _upsert_fact(
-                db, project.id, f.get("fact_key", ""), f.get("content", ""),
-                fact_type=1, source_span=span, belief_status=1,
+                db, project.id, key, bc.content,
+                fact_type=1, source_character_id=char_id, source_span=span, belief_status=0,
             )
         return (
             f"第 {chapter_no} 章定稿完成（{len(model.content)} 字）｜"

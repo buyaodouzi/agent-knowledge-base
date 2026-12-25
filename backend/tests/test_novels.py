@@ -28,6 +28,9 @@ def test_novels_router_registered_paths():
         "/{project_id}/advance",
         "/{project_id}/reject",
         "/{project_id}/memory",
+        "/{project_id}/branches",
+        "/{project_id}/beliefs",
+        "/{project_id}/clues",
     }
     missing = expected - set(paths)
     assert not missing, f"未注册端点: {missing}"
@@ -119,3 +122,56 @@ def test_check_owner_unknown_user_rejected(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(novels._check_owner(_FakeDb(None), _FakeProject(7), "ghost"))
     assert exc.value.status_code == 403
+
+
+# ---------- M2 三视图纯逻辑 ----------
+
+class _FactStub:
+    def __init__(
+        self, fact_key, content, fact_type=1, source_character_id=None,
+        belief_status=0, source_span=None, updated_at=None,
+    ):
+        self.fact_key = fact_key
+        self.content = content
+        self.fact_type = fact_type
+        self.source_character_id = source_character_id
+        self.belief_status = belief_status
+        self.source_span = source_span
+        self.updated_at = updated_at
+
+
+class _CharStub:
+    def __init__(self, _id, name):
+        self.id = _id
+        self.name = name
+
+
+def test_belief_topic_strips_character_suffix():
+    assert novels._belief_topic("父亲之死真相@林昭") == "父亲之死真相"
+    assert novels._belief_topic("父亲之死真相") == "父亲之死真相"
+
+
+def test_group_beliefs_detects_contradiction():
+    facts = [
+        _FactStub("父亲之死真相@林昭", "相信父亲死于山贼之手", source_character_id=1),
+        _FactStub("父亲之死真相@苏青梧", "相信父亲死于仇家所害", source_character_id=2),
+        _FactStub("宗门秘辛", "宗门已衰落", fact_type=0),  # 世界事实被过滤
+        _FactStub("师父真实身份", "相信师父是叛徒", source_character_id=1),
+    ]
+    chars = [_CharStub(1, "林昭"), _CharStub(2, "苏青梧")]
+    topics = novels._group_beliefs(facts, chars)
+    by_topic = {t["topic"]: t for t in topics}
+    assert set(by_topic) == {"父亲之死真相", "师父真实身份"}
+    assert by_topic["父亲之死真相"]["contradiction"] is True
+    assert by_topic["师父真实身份"]["contradiction"] is False
+    assert by_topic["父亲之死真相"]["items"][0]["character_name"] in {"林昭", "苏青梧"}
+
+
+def test_group_beliefs_same_content_not_contradiction():
+    facts = [
+        _FactStub("师兄之死@林昭", "认为师兄死于暗杀", source_character_id=1),
+        _FactStub("师兄之死@苏青梧", "认为师兄死于暗杀", source_character_id=2),
+    ]
+    topics = novels._group_beliefs(facts, [_CharStub(1, "林昭"), _CharStub(2, "苏青梧")])
+    assert len(topics) == 1
+    assert topics[0]["contradiction"] is False

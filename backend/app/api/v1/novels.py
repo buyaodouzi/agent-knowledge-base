@@ -535,6 +535,33 @@ async def get_chapter(
 
 # ---------- 分支（假设分支视图，M2 用） ----------
 
+class BranchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    decision_point: str
+    chosen: str | None = None
+    alternatives: list | dict | None = None
+    created_at: datetime | None = None
+
+
+@router.get("/{project_id}/branches", response_model=list[BranchOut])
+async def list_branches(
+    project_id: int,
+    platform_user: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _=Depends(require_admin),
+):
+    project = await _get_project(db, project_id)
+    await _check_owner(db, project, platform_user)
+    rows = (
+        await db.execute(
+            select(NovelBranch).where(NovelBranch.project_id == project_id).order_by(NovelBranch.id)
+        )
+    ).scalars().all()
+    return [BranchOut.model_validate(b) for b in rows]
+
+
 @router.post("/{project_id}/branches", status_code=201)
 async def create_branch(
     project_id: int,
@@ -637,8 +664,102 @@ async def read_memory(
     characters = (
         await db.execute(select(NovelCharacter).where(NovelCharacter.project_id == project_id).limit(30))
     ).scalars().all()
+    open_foreshadows = (
+        await db.execute(
+            select(NovelForeshadow)
+            .where(NovelForeshadow.project_id == project_id, NovelForeshadow.status == 0)
+            .order_by(NovelForeshadow.planted_chapter)
+        )
+    ).scalars().all()
     return {
         "project": ProjectOut.model_validate(project).model_dump(),
         "facts": [FactOut.model_validate(f).model_dump() for f in facts],
         "characters": [CharacterOut.model_validate(c).model_dump() for c in characters],
+        "open_foreshadows": [ForeshadowOut.model_validate(f).model_dump() for f in open_foreshadows],
     }
+
+
+# ---------- M2 三视图 ----------
+
+def _belief_topic(fact_key: str) -> str:
+    """信念主题 = fact_key 去掉「@角色」后缀（「父亲之死真相@林昭」→「父亲之死真相」）。"""
+    return (fact_key or "").split("@", 1)[0]
+
+
+def _group_beliefs(facts: list[NovelFact], characters: list[NovelCharacter]) -> list[dict]:
+    """私有信念视图：fact_type=1 按主题分组；同主题 ≥2 种不同内容 = 矛盾（纪律③允许存在）。
+
+    返回 [{topic, contradiction, items: [{fact_key, content, character_id, character_name,
+    belief_status, source_span, updated_at}]}]，主题按出现顺序排列。
+    """
+    name_by_id = {c.id: c.name for c in characters}
+    groups: dict[str, dict] = {}
+    order: list[str] = []
+    for f in facts:
+        if f.fact_type != 1:
+            continue
+        topic = _belief_topic(f.fact_key)
+        if topic not in groups:
+            groups[topic] = {"topic": topic, "items": []}
+            order.append(topic)
+        groups[topic]["items"].append(
+            {
+                "fact_key": f.fact_key,
+                "content": f.content,
+                "character_id": f.source_character_id,
+                "character_name": name_by_id.get(f.source_character_id, "未知角色")
+                if f.source_character_id is not None
+                else "未知角色",
+                "belief_status": f.belief_status,
+                "source_span": f.source_span,
+                "updated_at": f.updated_at.isoformat() if f.updated_at else None,
+            }
+        )
+    result = []
+    for topic in order:
+        items = groups[topic]["items"]
+        contents = {i["content"] for i in items}
+        result.append({"topic": topic, "contradiction": len(contents) >= 2, "items": items})
+    return result
+
+
+@router.get("/{project_id}/beliefs")
+async def list_beliefs(
+    project_id: int,
+    platform_user: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _=Depends(require_admin),
+):
+    """M2 私有信念视图：fact_type=1 按主题分组，矛盾组标记 contradiction=True。"""
+    project = await _get_project(db, project_id)
+    await _check_owner(db, project, platform_user)
+    facts = (
+        await db.execute(select(NovelFact).where(NovelFact.project_id == project_id).order_by(NovelFact.id))
+    ).scalars().all()
+    characters = (
+        await db.execute(select(NovelCharacter).where(NovelCharacter.project_id == project_id))
+    ).scalars().all()
+    topics = _group_beliefs(facts, characters)
+    return {"topics": topics, "total": len(topics)}
+
+
+@router.get("/{project_id}/clues")
+async def list_clues(
+    project_id: int,
+    platform_user: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _=Depends(require_admin),
+):
+    """M2 开放线索视图：伏笔两段——未回收（开放线索）/ 已回收（含回收方式）。"""
+    project = await _get_project(db, project_id)
+    await _check_owner(db, project, platform_user)
+    rows = (
+        await db.execute(
+            select(NovelForeshadow)
+            .where(NovelForeshadow.project_id == project_id)
+            .order_by(NovelForeshadow.planted_chapter, NovelForeshadow.id)
+        )
+    ).scalars().all()
+    open_rows = [ForeshadowOut.model_validate(f).model_dump() for f in rows if f.status == 0]
+    recycled = [ForeshadowOut.model_validate(f).model_dump() for f in rows if f.status == 1]
+    return {"open": open_rows, "recycled": recycled, "open_count": len(open_rows)}

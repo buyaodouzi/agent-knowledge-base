@@ -166,3 +166,29 @@ def test_advance_force_passes_review(monkeypatch):
     monkeypatch.setattr(novel_writer, "_get_chapter", _fake_chapter)
     result = asyncio.run(novel_writer.advance(None, _project("审查", 1), force=True))
     assert result["ok"] is True and result["stage"] == "定稿"
+
+
+# ---------- M2 信念归属 ----------
+
+def test_belief_fact_key_normalization():
+    assert novel_writer._belief_fact_key("父亲之死真相", "林昭") == "父亲之死真相@林昭"
+    assert novel_writer._belief_fact_key("父亲之死真相@林昭", "林昭") == "父亲之死真相@林昭"
+    assert novel_writer._belief_fact_key("父亲之死真相", None) == "父亲之死真相"
+    assert novel_writer._belief_fact_key("", "林昭") == ""
+
+
+def test_finalize_belief_change_schema():
+    from app.schemas.novel_stage import BeliefChange, FinalizeOutput
+
+    bc = BeliefChange.model_validate(
+        {"fact_key": "父亲之死真相", "content": "相信山贼所杀", "character": "林昭"}
+    )
+    assert bc.character == "林昭"
+    out = FinalizeOutput.model_validate(
+        {
+            "content": "正文" * 300,
+            "chapter_summary": "一句话",
+            "belief_changes": [{"fact_key": "k", "content": "v", "character": "某人"}],
+        }
+    )
+    assert out.belief_changes[0].fact_key == "k"
