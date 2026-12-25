@@ -75,7 +75,12 @@
         </el-form-item>
         <el-form-item label="模型" required>
           <el-select v-model="form.model" placeholder="选择模型" style="width: 100%">
-            <el-option v-for="m in models" :key="m.model" :label="`${m.provider} / ${m.model}`" :value="m.model" />
+            <el-option
+              v-for="m in models"
+              :key="m.model"
+              :label="`${m.provider}${m.provider.toLowerCase() === 'ollama' ? '（本地）' : ''} / ${m.model}`"
+              :value="m.model"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="系统提示词">

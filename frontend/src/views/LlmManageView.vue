@@ -11,7 +11,18 @@
     </div>
 
     <el-table :data="sortedRows" class="table" empty-text="暂无模型">
-      <el-table-column prop="provider" label="厂商" width="140" />
+      <el-table-column label="厂商" width="160">
+        <template #default="{ row }">
+          {{ row.provider }}
+          <el-tag
+            size="small"
+            :type="(row.provider || '').toLowerCase() === 'ollama' ? 'info' : 'success'"
+            style="margin-left: 6px"
+          >
+            {{ (row.provider || '').toLowerCase() === 'ollama' ? '本地' : '线上' }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column prop="model" label="模型名" min-width="180" />
       <el-table-column prop="api_base" label="接口地址" min-width="240" />
       <el-table-column label="密钥" width="130">

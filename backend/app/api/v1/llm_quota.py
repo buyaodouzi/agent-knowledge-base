@@ -182,6 +182,24 @@ async def check_quota(
     return QuotaCheckOut(allowed=remaining > 0, remaining=remaining)
 
 
+def _compute_charge(
+    provider: str | None, model: str, prompt_tokens: int, completion_tokens: int
+) -> tuple[Decimal, bool]:
+    """返回 (points, is_ollama)。T1.10：本地 Ollama 不产生费用，只记用量不扣额度。"""
+    is_ollama = (provider or "").lower() == "ollama"
+    if is_ollama:
+        return Decimal("0"), True
+    price = get_model_price(model)
+    if price is None:
+        raise HTTPException(400, "模型价格未配置")
+    input_price, output_price = price
+    points = (
+        Decimal(prompt_tokens) / 1_000_000 * input_price
+        + Decimal(completion_tokens) / 1_000_000 * output_price
+    ) * POINTS_PER_YUAN
+    return points.quantize(Decimal("0.0001")), False
+
+
 @router.post("/consume", response_model=QuotaConsumeOut)
 async def consume_quota(
     payload: QuotaConsumeIn,
@@ -202,20 +220,14 @@ async def consume_quota(
     if model_row is None:
         raise HTTPException(404, "模型不存在")
     total = (payload.prompt_tokens or 0) + (payload.completion_tokens or 0)
-    price = get_model_price(payload.model)
-    if price is None:
-        raise HTTPException(400, "模型价格未配置")
-    input_price, output_price = price
-    points = (
-        Decimal(payload.prompt_tokens) / 1_000_000 * input_price
-        + Decimal(payload.completion_tokens) / 1_000_000 * output_price
-    ) * POINTS_PER_YUAN
-    points = points.quantize(Decimal("0.0001"))
+    points, is_ollama = _compute_charge(
+        model_row.provider, payload.model, payload.prompt_tokens or 0, payload.completion_tokens or 0
+    )
     q = await db.get(UserQuota, login.id)
     if q is None:
         q = UserQuota(user_id=login.id, quota_tokens=0)
         db.add(q)
-    if (q.quota_points or 0) > 0 and (q.used_points or 0) + points > q.quota_points:
+    if not is_ollama and (q.quota_points or 0) > 0 and (q.used_points or 0) + points > q.quota_points:
         raise HTTPException(402, "额度不足")
     db.add(
         LlmUsageLog(

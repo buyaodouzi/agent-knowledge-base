@@ -53,6 +53,7 @@ from app.models.system_config import SystemConfig
 from app.models.trace_log import TraceLog
 from app.models.trace_span import TraceSpan
 from app.models.mcp import Mcp
+from app.models.novel import NovelBranch, NovelChapter, NovelCharacter, NovelFact, NovelForeshadow, NovelProject
 from app.models.user_credential import UserCredential
 from app.models.user_info import UserInfo
 from app.models.user_knowledge_base import UserKnowledgeBase
@@ -122,4 +123,11 @@ __all__ = [
     "OrchestrationMember",
     "OrchestrationRun",
     "OrchestrationStep",
+    # 小说创作台账
+    "NovelProject",
+    "NovelCharacter",
+    "NovelFact",
+    "NovelForeshadow",
+    "NovelChapter",
+    "NovelBranch",
 ]
