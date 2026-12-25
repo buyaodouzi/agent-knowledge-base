@@ -763,3 +763,98 @@ async def list_clues(
     open_rows = [ForeshadowOut.model_validate(f).model_dump() for f in rows if f.status == 0]
     recycled = [ForeshadowOut.model_validate(f).model_dump() for f in rows if f.status == 1]
     return {"open": open_rows, "recycled": recycled, "open_count": len(open_rows)}
+
+
+# ---------- M3：聚合/闭包视图 + 情节流视图 ----------
+
+@router.get("/{project_id}/aggregates")
+async def list_aggregates(
+    project_id: int,
+    platform_user: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _=Depends(require_admin),
+):
+    """M3 聚合节点视图：fact_type=3（卷摘要/闭包警告/返修记录），供「层级聚合」可视下钻。"""
+    project = await _get_project(db, project_id)
+    await _check_owner(db, project, platform_user)
+    rows = (
+        await db.execute(
+            select(NovelFact)
+            .where(NovelFact.project_id == project_id, NovelFact.fact_type == 3)
+            .order_by(NovelFact.id)
+        )
+    ).scalars().all()
+    return {"nodes": [FactOut.model_validate(f).model_dump() for f in rows], "count": len(rows)}
+
+
+@router.get("/{project_id}/storyline")
+async def get_storyline(
+    project_id: int,
+    platform_user: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _=Depends(require_admin),
+):
+    """M3 情节流视图：逐章事件/情感值/伏笔埋收数据。
+
+    数据源 = 章节表 + 伏笔表 + 世界事实的 source_span（情感弧线/伏笔追踪图/Storyline 共用）。
+    """
+    project = await _get_project(db, project_id)
+    await _check_owner(db, project, platform_user)
+    chapters = (
+        await db.execute(
+            select(NovelChapter)
+            .where(NovelChapter.project_id == project_id)
+            .order_by(NovelChapter.chapter_no)
+        )
+    ).scalars().all()
+    foreshadows = (
+        await db.execute(select(NovelForeshadow).where(NovelForeshadow.project_id == project_id))
+    ).scalars().all()
+    facts = (
+        await db.execute(
+            select(NovelFact).where(
+                NovelFact.project_id == project_id, NovelFact.fact_type == 0
+            )
+        )
+    ).scalars().all()
+    facts_per_ch: dict[int, int] = {}
+    for f in facts:
+        span = f.source_span or ""
+        if not span.startswith("第 "):
+            continue
+        tail = span[len("第 "):]
+        num = ""
+        for ch in tail:
+            if ch.isdigit():
+                num += ch
+            else:
+                break
+        if num:
+            facts_per_ch[int(num)] = facts_per_ch.get(int(num), 0) + 1
+    items = []
+    for c in chapters:
+        rv = c.review_note or {}
+        items.append(
+            {
+                "chapter_no": c.chapter_no,
+                "title": c.title,
+                "summary": c.summary,
+                "tokens": c.tokens,
+                "emotion_value": c.emotion_value,
+                "status": c.status,
+                "revision_count": c.revision_count,
+                "verdict": rv.get("verdict"),
+                "issue_count": len(rv.get("issues") or []),
+                "facts_count": facts_per_ch.get(c.chapter_no, 0),
+                "planted_foreshadows": [f.name for f in foreshadows if f.planted_chapter == c.chapter_no],
+                "recycled_foreshadows": [
+                    f.name for f in foreshadows if f.status == 1 and f.recycled_chapter == c.chapter_no
+                ],
+            }
+        )
+    return {
+        "chapters": items,
+        "total": len(items),
+        "finished": len([i for i in items if i["status"] == 1]),
+        "emotion_range": [-5, 5],
+    }

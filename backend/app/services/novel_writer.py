@@ -54,7 +54,7 @@ RULE_CARDS: dict[str, str] = {
     "章节框架": "你的身份：情节设计师。只输出 JSON：{title, hook 本章看点, climax 戏眼, goal 目标, conflict 冲突, turn 转折, suspense 悬念, foreshadow_plan 本场伏笔安排, deviation_note 偏离大纲原因}。四元组（goal/conflict/turn/suspense）必填；偏离大纲必须显式写 deviation_note。",
     "初稿": "你的身份：小说家。只输出第 N 章正文纯文本，≥500 字。禁止输出 JSON、禁止加任何解释或标记。正文纯文本，不负责修改设定。",
     "审查": "你的身份：审稿编辑（独立批判人格）。只输出 JSON：{verdict 通过/返修, issues 数组[{problem,position,severity 高/中/低,suggestion}]}。只提问题不改稿；审查独立于初稿，不可对同一份稿手下留情。",
-    "定稿": "你的身份：定稿作家。基于原稿与审查问题清单独立修订（新上下文，禁止沿用审查语气）。只输出 JSON：{content 修订后全文, chapter_summary 一句话梗概, new_facts 数组[{fact_key,content,fact_type}], new_foreshadows 数组[{name,content,planted_chapter}], recycled_foreshadows 数组[{name,recycled_note}], belief_changes 数组[{fact_key,content,character 角色名（可空）}]}。belief_changes 是本章确立/改变的角色私有信念：必须写明持有者角色名；同一主题不同角色可以各持矛盾信念（各自一条）。new_* 可为空数组。示例：{\"content\":\"修订后正文（≥500字）\",\"chapter_summary\":\"本章一句话\",\"new_facts\":[],\"new_foreshadows\":[],\"recycled_foreshadows\":[],\"belief_changes\":[{\"fact_key\":\"父亲之死真相\",\"content\":\"林昭相信父亲死于山贼之手\",\"character\":\"林昭\"}]}",
+    "定稿": "你的身份：定稿作家。基于原稿与审查问题清单独立修订（新上下文，禁止沿用审查语气）。只输出 JSON：{content 修订后全文, chapter_summary 一句话梗概, new_facts 数组[{fact_key,content,fact_type}], new_foreshadows 数组[{name,content,planted_chapter}], recycled_foreshadows 数组[{name,recycled_note}], belief_changes 数组[{fact_key,content,character 角色名（可空）}], emotion_value 整数}。belief_changes 是本章确立/改变的角色私有信念：必须写明持有者角色名；同一主题不同角色可以各持矛盾信念（各自一条）。emotion_value 为本章情感基调 -5..+5（-5 极度压抑绝望、0 中性、+5 极度高扬圆满）。new_* 可为空数组。示例：{\"content\":\"修订后正文（≥500字）\",\"chapter_summary\":\"本章一句话\",\"new_facts\":[],\"new_foreshadows\":[],\"recycled_foreshadows\":[],\"belief_changes\":[{\"fact_key\":\"父亲之死真相\",\"content\":\"林昭相信父亲死于山贼之手\",\"character\":\"林昭\"}],\"emotion_value\":1}",
 }
 
 _STAGE_TASKS: dict[str, str] = {
@@ -70,6 +70,13 @@ _STAGE_TASKS: dict[str, str] = {
 
 # 章节阶段（需要章号与章节台账的阶段）
 CHAPTER_STAGES = {"章节框架", "初稿", "审查", "定稿"}
+
+# M3 常量：层级聚合/原子闭包/打回重写
+VOLUME_SIZE = 5                    # 每 5 章一卷，卷末生成卷摘要（层级聚合）
+MEMORY_BUDGET = 4000               # planned reconstruction 记忆块字符预算
+STALE_FORESHADOW_CHAPTERS = 20     # 开放线索超过该章数未回收 → 闭包警告
+MAX_REVISIONS = 3                  # 返修重写次数上限，达到后强制通过（防不收敛）
+AGGREGATE_FACT_TYPE = 3            # 聚合/闭包节点 fact_type（程序写入，不进四视图）
 
 _LOCKS: dict[int, asyncio.Lock] = {}
 
@@ -283,6 +290,181 @@ async def _upsert_foreshadow(
     return row
 
 
+def _planned_reconstruction(
+    ledgers: dict[str, Any],
+    chapter_no: int,
+    budget: int = MEMORY_BUDGET,
+) -> str:
+    """M3 计划性重建（planned reconstruction）：按 token 预算检索图谱记忆。
+
+    检索顺序 = 确定性键直查（聚合结论→本章确立事实→本章伏笔）→ 时间近邻
+    （近 3 章事实→近 3 章定稿摘要）；预算耗尽即止。聚合结论体积小、信息密度
+    高，恒入；其余按序填充。
+    """
+    lines: list[str] = []
+    size = 0
+
+    def add(line: str) -> bool:
+        nonlocal size
+        cost = len(line) + 1
+        if size + cost > budget:
+            return False
+        lines.append(line)
+        size += cost
+        return True
+
+    facts = [f for f in ledgers["facts"] if f.fact_type != 1]  # 私有信念走⑧b
+    # ① 聚合结论（卷摘要/闭包节点）：信息密度最高，恒入
+    for f in facts:
+        if f.fact_type == AGGREGATE_FACT_TYPE:
+            if not add(f"- {f.fact_key}：{f.content}"):
+                return "\n".join(lines)
+    # ② 当前章确定性键直查：本章确立的世界事实 + 本章埋设/回收的伏笔
+    span = f"第 {chapter_no} 章"
+    for f in facts:
+        if f.fact_type == 0 and f.belief_status == 0 and f.source_span and f.source_span.startswith(span):
+            if not add(f"- 本章确立：{f.fact_key}：{f.content}"):
+                return "\n".join(lines)
+    for f in ledgers["foreshadows"]:
+        if f.planted_chapter == chapter_no:
+            if not add(f"- 本章埋设伏笔：{f.name}（{f.content or ''}）"):
+                return "\n".join(lines)
+        elif f.status == 1 and f.recycled_chapter == chapter_no:
+            if not add(f"- 本章回收伏笔：{f.name}（{f.recycled_note or ''}）"):
+                return "\n".join(lines)
+    # ③ 时间近邻：近 3 章确立的事实
+    for back in (1, 2, 3):
+        if chapter_no - back <= 0:
+            continue
+        s = f"第 {chapter_no - back} 章"
+        for f in facts:
+            if f.fact_type == 0 and f.belief_status == 0 and f.source_span and f.source_span.startswith(s):
+                if not add(f"- 近章事实：{f.fact_key}：{f.content}"):
+                    return "\n".join(lines)
+    # ④ 近 3 章定稿摘要（确定性键：章节摘要）
+    recent = [c for c in ledgers["chapters"] if c.status == 1 and c.chapter_no < chapter_no][-3:]
+    for c in recent:
+        if not add(f"- 第 {c.chapter_no} 章摘要：{c.summary or c.title or ''}"):
+            return "\n".join(lines)
+    return "\n".join(lines)
+
+
+def _emotion_clamped(value: Any) -> int | None:
+    """情感值归一：round + clamp 到 -5..+5。非数值返回 None。"""
+    if value is None:
+        return None
+    try:
+        v = round(float(value))
+    except (TypeError, ValueError):
+        return None
+    return max(-5, min(5, v))
+
+
+async def _maybe_aggregate_volume(db: AsyncSession, project: NovelProject) -> str | None:
+    """M3 层级聚合：每 VOLUME_SIZE 章定稿后生成卷摘要（fact_type=3 聚合节点）。
+
+    在「章节框架」环执行前调用：当前章号为卷末+1 且对应卷摘要缺失时聚合。
+    fail-open：任何失败不阻断环节推进。
+    """
+    ch = project.current_chapter or 0
+    if ch < 2 or (ch - 1) % VOLUME_SIZE != 0:
+        return None
+    volume = (ch - 1) // VOLUME_SIZE
+    a, b = (volume - 1) * VOLUME_SIZE + 1, volume * VOLUME_SIZE
+    key = f"聚合@卷{volume}"
+    existing = (
+        await db.execute(
+            select(NovelFact).where(NovelFact.project_id == project.id, NovelFact.fact_key == key)
+        )
+    ).scalar_one_or_none()
+    if existing:
+        return None
+    chapters = (
+        await db.execute(
+            select(NovelChapter)
+            .where(
+                NovelChapter.project_id == project.id,
+                NovelChapter.status == 1,
+                NovelChapter.chapter_no >= a,
+                NovelChapter.chapter_no <= b,
+            )
+            .order_by(NovelChapter.chapter_no)
+        )
+    ).scalars().all()
+    if len(chapters) < VOLUME_SIZE:
+        return None
+    lines = []
+    for c in chapters:
+        ev = c.emotion_value if c.emotion_value is not None else "未标"
+        lines.append(f"第{c.chapter_no}章《{c.title or ''}》：{c.summary or ''}（情感值 {ev}）")
+    cfg = await llm_client.resolve_chat_config(db, model=project.main_model, prefer_provider="ollama")
+    if cfg is None:
+        return None
+    prompt = (
+        f"你是故事架构师。以下是《{project.name}》第 {a}-{b} 章的章节摘要：\n"
+        + "\n".join(lines)
+        + f"\n\n请生成卷{volume}（第 {a}-{b} 章）的聚合摘要（300 字内），覆盖："
+          "剧情主线推进 / 关键转折 / 主要角色状态变化 / 伏笔埋设与回收 / 遗留冲突。"
+          "只输出摘要正文，不要任何标题或前缀。"
+    )
+    text = await llm_client.chat(
+        [{"role": "user", "content": prompt}], cfg=cfg, temperature=0.4, max_tokens=1200, timeout=180.0
+    )
+    if not text:
+        return None
+    await _upsert_fact(db, project.id, key, text.strip(), fact_type=AGGREGATE_FACT_TYPE, source_span=f"第 {a}-{b} 章")
+    return f"卷{volume}聚合完成（第 {a}-{b} 章）"
+
+
+async def _closure_check(db: AsyncSession, project: NovelProject, chapter_no: int) -> list[str]:
+    """M3 原子闭包：定稿推进前校验台账闭环（纪律⑭）。返回警告列表。"""
+    warnings: list[str] = []
+    foreshadows = (
+        await db.execute(select(NovelForeshadow).where(NovelForeshadow.project_id == project.id))
+    ).scalars().all()
+    for f in foreshadows:
+        if f.status == 0 and f.planted_chapter and chapter_no - f.planted_chapter >= STALE_FORESHADOW_CHAPTERS:
+            warnings.append(
+                f"开放线索「{f.name}」自第 {f.planted_chapter} 章埋设已过 {chapter_no - f.planted_chapter} 章未回收，请安排回收"
+            )
+        if f.status == 1 and f.recycled_chapter is not None and f.recycled_chapter < f.planted_chapter:
+            warnings.append(
+                f"伏笔「{f.name}」回收章（{f.recycled_chapter}）早于埋设章（{f.planted_chapter}），数据异常"
+            )
+    # 证据接地：本章定稿写回的事实不得为空内容（纪律⑤）
+    empty = (
+        await db.execute(
+            select(NovelFact.fact_key).where(
+                NovelFact.project_id == project.id,
+                NovelFact.fact_type == 0,
+                NovelFact.source_span == f"第 {chapter_no} 章·定稿",
+                func.length(func.ifnull(NovelFact.content, "")) == 0,
+            )
+        )
+    ).scalars().all()
+    if empty:
+        warnings.append(f"本章定稿写回的空内容事实：{', '.join(empty)}")
+    return warnings
+
+
+async def _write_closure_note(db: AsyncSession, project: NovelProject, chapter_no: int, warnings: list[str]) -> None:
+    """闭包结果落库：有警告写「闭包@第N章」聚合节点；无警告则清除旧节点。"""
+    key = f"闭包@第{chapter_no}章"
+    if warnings:
+        await _upsert_fact(
+            db, project.id, key, json.dumps(warnings, ensure_ascii=False),
+            fact_type=AGGREGATE_FACT_TYPE, source_span=f"第 {chapter_no} 章",
+        )
+    else:
+        row = (
+            await db.execute(
+                select(NovelFact).where(NovelFact.project_id == project.id, NovelFact.fact_key == key)
+            )
+        ).scalar_one_or_none()
+        if row:
+            await db.delete(row)
+
+
 def _build_board(
     project: NovelProject,
     ledgers: dict[str, Any],
@@ -362,13 +544,14 @@ def _build_board(
                 f"弧线={c.arc or ''}｜性格={c.personality or ''}｜关系={rel}｜信念备注={c.belief_note or ''}"
             )
 
-    # ⑧ 图谱记忆块：已确认世界事实（确定性键直查，纪律⑧）
+    # ⑧ 图谱记忆块：planned reconstruction（M3：token 预算检索，替代静态截断）
     reserved = {"全书规划", "一句话梗概", "故事前提", "核心冲突"}
     world = [f for f in ledgers["facts"] if f.fact_type == 0 and f.belief_status == 0 and f.fact_key not in reserved]
     if world:
-        lines.append("## ⑧ 已确认世界事实")
-        for f in world[:40]:
-            lines.append(f"- {f.fact_key}：{f.content}")
+        memory = _planned_reconstruction(ledgers, chapter_no)
+        if memory:
+            lines.append(f"## ⑧ 图谱记忆块（planned reconstruction，预算 {MEMORY_BUDGET} 字）")
+            lines.append(memory)
 
     # ⑧b 角色私有信念视图（M2）：按角色归属，允许互相矛盾——写作时按各角色视角使用
     beliefs = [f for f in ledgers["facts"] if f.fact_type == 1 and f.belief_status == 0]
@@ -393,6 +576,16 @@ def _stage_messages(
     """构建环节调用消息：system = 必看板 + 规则切片；user = 环节任务。"""
     system = f"{board}\n\n## ⑦ 规则切片\n{RULE_CARDS[stage]}"
     task = _STAGE_TASKS[stage].format(chapter_no=chapter_no)
+    if stage == "初稿":
+        ch = next((c for c in ledgers["chapters"] if c.chapter_no == chapter_no), None)
+        if ch and ch.review_note:
+            rv = ch.review_note or {}
+            issues = rv.get("issues") or []
+            if rv.get("verdict") == "返修" and issues:
+                task += (
+                    f"\n\n## 上轮审查问题清单（返修重写：必须逐条解决，解决不了的用伏笔/修正补丁承接）\n"
+                    f"{json.dumps(issues, ensure_ascii=False)}"
+                )
     if stage == "审查":
         ch = next((c for c in ledgers["chapters"] if c.chapter_no == chapter_no), None)
         if ch and ch.content:
@@ -490,6 +683,7 @@ async def _write_stage_output(
         ch.status = 1
         ch.summary = model.chapter_summary
         ch.tokens = len(model.content)
+        ch.emotion_value = _emotion_clamped(model.emotion_value)
         span = f"第 {chapter_no} 章·定稿"
         for f in model.new_facts:
             await _upsert_fact(
@@ -546,6 +740,9 @@ async def run_stage(
             "error": f"状态机校验失败：当前环节是「{project.current_stage}」，不能执行「{stage}」（纪律⑨：环节迁移由程序裁决）",
         }
     async with _project_lock(project.id):
+        # M3 层级聚合：卷末+1 章时先补卷摘要（fail-open），供必看板⑧检索
+        if stage == "章节框架":
+            await _maybe_aggregate_volume(db, project)
         ledgers = await _load_ledgers(db, project.id)
         board = _build_board(project, ledgers, stage, project.current_chapter, instruction)
         result = await _run_json_stage(db, project, stage, board, project.current_chapter, ledgers, instruction)
@@ -695,6 +892,7 @@ async def advance(db: AsyncSession, project: NovelProject, force: bool = False) 
     """人在环确认后的正向推进；审查环依据 verdict 分支（force=True 人为强制通过）；定稿环做完结判定。"""
     stage = project.current_stage
     ch = project.current_chapter
+    closure_warnings: list[str] = []
     missing = await _advance_guard(db, project)
     if missing:
         return {
@@ -708,8 +906,18 @@ async def advance(db: AsyncSession, project: NovelProject, force: bool = False) 
         verdict = ((row.review_note or {}) if row else {}).get("verdict")
         if verdict == "通过" or force:
             nxt, nch = "定稿", ch
+        elif row is not None and row.revision_count >= MAX_REVISIONS:
+            # M3 打回重写上限：返修超过 MAX_REVISIONS 次不再循环，强制通过并留档
+            nxt, nch = "定稿", ch
+            await _upsert_fact(
+                db, project.id, f"返修记录@第{ch}章",
+                f"审查「返修」达 {MAX_REVISIONS} 次上限，程序强制通过进入定稿（纪律⑯：不无限返修）",
+                fact_type=AGGREGATE_FACT_TYPE, source_span=f"第 {ch} 章",
+            )
         else:
-            nxt, nch = "初稿", ch  # 审查不通过 → 返修
+            if row is not None:
+                row.revision_count = (row.revision_count or 0) + 1
+            nxt, nch = "初稿", ch  # 审查不通过 → 返修重写
     elif stage == "定稿":
         plan = await _get_plan(db, project.id)
         total = len(plan.get("chapters", [])) if plan else 0
@@ -718,13 +926,22 @@ async def advance(db: AsyncSession, project: NovelProject, force: bool = False) 
             project.status = 0
         else:
             nxt, nch = "章节框架", ch + 1
+        # M3 原子闭包：定稿推进前校验台账闭环（纪律⑭）
+        closure_warnings = await _closure_check(db, project, ch)
+        await _write_closure_note(db, project, ch, closure_warnings)
     elif stage == FINISH_STAGE:
         return {"ok": True, "stage": stage, "chapter": ch, "finished": True}
     else:
         nxt, nch = _next_pointers(project)
     project.current_stage = nxt
     project.current_chapter = nch
-    return {"ok": True, "stage": nxt, "chapter": nch, "finished": nxt == FINISH_STAGE}
+    return {
+        "ok": True,
+        "stage": nxt,
+        "chapter": nch,
+        "finished": nxt == FINISH_STAGE,
+        "closure_warnings": closure_warnings,
+    }
 
 
 async def reject(db: AsyncSession, project: NovelProject, reason: str) -> dict[str, Any]:

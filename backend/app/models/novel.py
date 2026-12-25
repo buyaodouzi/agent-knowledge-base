@@ -179,6 +179,12 @@ class NovelChapter(Base):
     review_note: Mapped[Any | None] = mapped_column(JSON, nullable=True, comment="审查问题清单")
     summary: Mapped[str | None] = mapped_column(String(512), nullable=True, comment="一句话梗概（分级压缩用）")
     tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"), comment="正文字数")
+    emotion_value: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="本章情感值 -5(压抑)..+5(高扬)（定稿环产出，情感弧线用）"
+    )
+    revision_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0"), comment="返修重写次数（打回重写上限制）"
+    )
     status: Mapped[int] = mapped_column(
         TINYINT(unsigned=True), nullable=False, server_default=text("0"), comment="0=草稿 1=定稿"
     )

@@ -192,3 +192,119 @@ def test_finalize_belief_change_schema():
         }
     )
     assert out.belief_changes[0].fact_key == "k"
+
+
+# ---------- M3：planned reconstruction / 层级聚合 / 打回重写 ----------
+
+def _fact(key: str, content: str, fact_type: int = 0, span: str | None = None,
+          belief_status: int = 0) -> NovelFact:
+    return NovelFact(
+        project_id=1, fact_key=key, content=content, fact_type=fact_type,
+        source_span=span, belief_status=belief_status,
+    )
+
+
+def test_planned_reconstruction_priority_and_budget():
+    ledgers = {
+        "characters": [], "foreshadows": [], "chapters": [],
+        "facts": [
+            _fact("聚合@卷1", "卷1摘要" * 20, fact_type=3),
+            _fact("全书规划", "规划", fact_type=0),
+            _fact("本章事实A", "甲", fact_type=0, span="第 3 章·定稿"),
+            _fact("近章事实B", "乙", fact_type=0, span="第 2 章·定稿"),
+            _fact("早期事实C", "丙", fact_type=0, span="第 1 章·定稿"),
+        ],
+    }
+    text = novel_writer._planned_reconstruction(ledgers, 3)
+    # 聚合恒入、本章确立在近章之前、近章事实按时间倒序
+    assert "聚合@卷1" in text
+    assert "本章确立：本章事实A" in text
+    assert "近章事实：近章事实B" in text
+    assert text.index("本章确立") < text.index("近章事实")
+    # 预算耗尽即止：仅容纳聚合行的预算下，后续条目被截断
+    agg_line_len = len("- 聚合@卷1：" + "卷1摘要" * 20) + 1
+    tiny = novel_writer._planned_reconstruction(ledgers, 3, budget=agg_line_len + 10)
+    assert "聚合@卷1" in tiny
+    assert "本章事实A" not in tiny
+
+
+def test_planned_reconstruction_chapter_foreshadows():
+    ledgers = {
+        "characters": [], "facts": [],
+        "foreshadows": [
+            NovelForeshadow(project_id=1, name="埋", content="v", planted_chapter=3, status=0),
+            NovelForeshadow(project_id=1, name="收", content="v", planted_chapter=1, status=1, recycled_chapter=3),
+        ],
+        "chapters": [],
+    }
+    text = novel_writer._planned_reconstruction(ledgers, 3)
+    assert "本章埋设伏笔：埋" in text
+    assert "本章回收伏笔：收" in text
+
+
+def test_emotion_clamped():
+    assert novel_writer._emotion_clamped(None) is None
+    assert novel_writer._emotion_clamped("x") is None
+    assert novel_writer._emotion_clamped(3.4) == 3
+    assert novel_writer._emotion_clamped(-7) == -5
+    assert novel_writer._emotion_clamped(8) == 5
+
+
+def test_board_includes_planned_reconstruction_section():
+    ledgers = {
+        "characters": [],
+        "facts": [_fact("世界事实X", "内容", fact_type=0, span="第 2 章·定稿")],
+        "foreshadows": [],
+        "chapters": [],
+    }
+    board = _build_board(_project("初稿", 2), ledgers, "初稿", 2)
+    assert "⑧ 图谱记忆块（planned reconstruction" in board
+
+
+def test_stage_messages_draft_injects_revision_issues():
+    ch = NovelChapter(project_id=1, chapter_no=1, status=0)
+    ch.review_note = {
+        "verdict": "返修",
+        "issues": [{"problem": "节奏拖沓", "position": "开头", "severity": "中", "suggestion": "删铺垫"}],
+    }
+    ledgers = {"characters": [], "facts": [], "foreshadows": [], "chapters": [ch]}
+    messages = _stage_messages("初稿", "board", 1, ledgers)
+    assert "上轮审查问题清单" in messages[1]["content"]
+    assert "节奏拖沓" in messages[1]["content"]
+    # 通过结论不注入返修清单
+    ch.review_note = {"verdict": "通过", "issues": []}
+    messages = _stage_messages("初稿", "board", 1, ledgers)
+    assert "上轮审查问题清单" not in messages[1]["content"]
+
+
+def test_advance_revision_increments(monkeypatch):
+    row = NovelChapter(project_id=1, chapter_no=1)
+    row.revision_count = 0
+    row.review_note = {"verdict": "返修", "issues": []}
+
+    async def _fake_chapter(db, pid, no):
+        return row
+
+    monkeypatch.setattr(novel_writer, "_get_chapter", _fake_chapter)
+    result = asyncio.run(novel_writer.advance(None, _project("审查", 1)))
+    assert result["ok"] is True and result["stage"] == "初稿"
+    assert row.revision_count == 1
+
+
+def test_advance_revision_cap_force_pass(monkeypatch):
+    row = NovelChapter(project_id=1, chapter_no=1)
+    row.revision_count = novel_writer.MAX_REVISIONS
+    row.review_note = {"verdict": "返修", "issues": []}
+    recorded: list[tuple] = []
+
+    async def _fake_chapter(db, pid, no):
+        return row
+
+    async def _fake_upsert(db, pid, key, content, **kw):
+        recorded.append((key, kw.get("fact_type")))
+
+    monkeypatch.setattr(novel_writer, "_get_chapter", _fake_chapter)
+    monkeypatch.setattr(novel_writer, "_upsert_fact", _fake_upsert)
+    result = asyncio.run(novel_writer.advance(None, _project("审查", 1)))
+    assert result["ok"] is True and result["stage"] == "定稿"
+    assert recorded and recorded[0] == (f"返修记录@第1章", novel_writer.AGGREGATE_FACT_TYPE)

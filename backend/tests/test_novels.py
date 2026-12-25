@@ -31,6 +31,8 @@ def test_novels_router_registered_paths():
         "/{project_id}/branches",
         "/{project_id}/beliefs",
         "/{project_id}/clues",
+        "/{project_id}/aggregates",
+        "/{project_id}/storyline",
     }
     missing = expected - set(paths)
     assert not missing, f"未注册端点: {missing}"
