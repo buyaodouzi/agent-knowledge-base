@@ -37,6 +37,18 @@ async def list_agents(
     return [_to_out(a) for a in rows]
 
 
+@router.get("/{agent_id}", response_model=AgentOut)
+async def get_agent(
+    agent_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> AgentOut:
+    a = await db.get(Agent, agent_id)
+    if a is None:
+        raise HTTPException(404, "Agent 不存在")
+    return _to_out(a)
+
+
 @router.post("", response_model=AgentOut)
 async def create_agent(
     payload: AgentIn,
