@@ -26,7 +26,7 @@ from app.models import (
     NovelProject,
     UserLogin,
 )
-from app.services import novel_writer
+from app.services import llm_client, novel_writer
 
 router = APIRouter()
 
@@ -39,6 +39,7 @@ class ProjectCreate(BaseModel):
     theme: str | None = None
     style_anchor: str | None = None
     main_model: str | None = None
+    review_model: str | None = None
     platform_user_id: int | None = None
     platform_user: str | None = None
 
@@ -48,6 +49,7 @@ class ProjectUpdate(BaseModel):
     genre: str | None = None
     theme: str | None = None
     main_model: str | None = None
+    review_model: str | None = None
     status: int | None = None
 
 
@@ -146,6 +148,8 @@ class ChapterOut(BaseModel):
     review_note: dict | None = None
     summary: str | None = None
     tokens: int | None = None
+    emotion_value: int | None = None
+    revision_count: int = 0
     status: int
 
 
@@ -160,6 +164,7 @@ class ProjectOut(BaseModel):
     current_stage: str
     current_chapter: int
     main_model: str | None = None
+    review_model: str | None = None
     status: int
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -246,6 +251,33 @@ async def list_projects(
     return [ProjectOut.model_validate(r) for r in rows]
 
 
+async def _resolve_project_models(
+    db: AsyncSession, main_model: str | None, review_model: str | None
+) -> tuple[str, str | None, str | None]:
+    """纪律13/17 模型解析（创建/更新共用）：返回 (main_model, review_model, error)。
+
+    - main_model 显式给 → 锁定解析（no_env_fallback），不可用即报错，不静默回退；
+    - 未给 → 取默认小说模型（裁决 A：优先 Ollama），同样不可用即报错；
+    - review_model 给 → 校验可解析（纪律13：审查异模型仅审查环节使用）。
+    """
+    main = (main_model or "").strip() or None
+    if main:
+        cfg = await llm_client.resolve_chat_config(db, model=main, no_env_fallback=True, exact_only=True)
+        if cfg is None:
+            return "", None, f"主模型「{main}」无可用接入配置（纪律13：按书锁定）"
+    else:
+        cfg = await llm_client.resolve_chat_config(db, prefer_provider="ollama", no_env_fallback=True)
+        if cfg is None:
+            return "", None, "未找到可用的小说创作模型接入（Ollama 未配置）"
+        main = cfg["model"]
+    review = (review_model or "").strip() or None
+    if review:
+        rcfg = await llm_client.resolve_chat_config(db, model=review, no_env_fallback=True, exact_only=True)
+        if rcfg is None:
+            return "", None, f"审查模型「{review}」无可用接入配置"
+    return main, review, None
+
+
 @router.post("", response_model=ProjectOut)
 async def create_project(
     payload: ProjectCreate,
@@ -257,12 +289,17 @@ async def create_project(
         owner_id = await _resolve_owner(db, payload.platform_user)
         if owner_id is None:
             raise HTTPException(status_code=400, detail="平台用户不存在")
+    # 纪律13：主模型按书锁定——创建时解析并落库；缺配置显式报错，不静默回退
+    main_model, review_model, err = await _resolve_project_models(db, payload.main_model, payload.review_model)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
     row = NovelProject(
         name=payload.name,
         genre=payload.genre or None,
         theme=payload.theme or None,
         style_anchor=payload.style_anchor or None,
-        main_model=payload.main_model,
+        main_model=main_model,
+        review_model=review_model,
         platform_user_id=owner_id,
     )
     db.add(row)
@@ -293,10 +330,21 @@ async def update_project(
 ):
     row = await _get_project(db, project_id)
     await _check_owner(db, row, platform_user)
-    for key in ("name", "genre", "theme", "main_model", "status"):
-        value = getattr(payload, key)
-        if value is not None:
-            setattr(row, key, value)
+    updates = {
+        key: getattr(payload, key)
+        for key in ("name", "genre", "theme", "main_model", "review_model", "status")
+        if getattr(payload, key) is not None
+    }
+    if "main_model" in updates or "review_model" in updates:
+        main, review, err = await _resolve_project_models(
+            db, updates.get("main_model", row.main_model), updates.get("review_model", row.review_model)
+        )
+        if err:
+            raise HTTPException(status_code=400, detail=err)
+        updates["main_model"] = main
+        updates["review_model"] = review
+    for key, value in updates.items():
+        setattr(row, key, value)
     await db.commit()
     await db.refresh(row)
     return ProjectOut.model_validate(row)

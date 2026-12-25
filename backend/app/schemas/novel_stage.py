@@ -118,7 +118,18 @@ class BeliefChange(BaseModel):
 
 
 class FinalizeOutput(BaseModel):
-    """定稿：修订正文 + 台账增量清单（A7 唯一写回者）。
+    """定稿：修订正文 + 情感值（M4 起台账增量移入独立抽取通道 FinalizeExtractOutput）。
+
+    纪律⑫ 两段式握手：正文生成与台账抽取分离——正文按定稿参数（0.4/轻），
+    抽取按 0.1/关 低随机通道（_extract_ledgers），互不污染。
+    """
+
+    content: str = Field(min_length=MIN_DRAFT_CHARS)
+    emotion_value: float | None = None  # 章末情感值（M3 情感弧线用，可空）
+
+
+class FinalizeExtractOutput(BaseModel):
+    """定稿台账抽取（0.1/关 低随机通道）：只抽不改，产出四本台账增量。
 
     new_facts 元素：{fact_key, content, fact_type, source_character_id|None, source_span, belief_status}
     new_foreshadows 元素：{name, content, planted_chapter}
@@ -126,13 +137,12 @@ class FinalizeOutput(BaseModel):
     belief_changes 元素：{fact_key, content, character|None}——按角色归属写入私有信念视图（M2）
     """
 
-    content: str = Field(min_length=MIN_DRAFT_CHARS)
-    chapter_summary: str
+    chapter_summary: str = Field(min_length=2)
     new_facts: list[dict] = []
     new_foreshadows: list[dict] = []
     recycled_foreshadows: list[dict] = []
     belief_changes: list[BeliefChange] = []
-    emotion_value: float | None = None  # 章末情感值（M3 情感弧线用，可空）
+    emotion_value: float | None = None
 
 
 STAGE_SCHEMAS: dict[str, type[BaseModel]] = {
@@ -174,3 +184,17 @@ def validate_draft_text(text: Any) -> tuple[bool, str | None]:
     if len(text.strip()) < MIN_DRAFT_CHARS:
         return False, f"正文字数不足（{len(text.strip())} < {MIN_DRAFT_CHARS} 字）"
     return True, None
+
+
+def validate_extract_output(payload: Any) -> tuple[bool, str | None, FinalizeExtractOutput | None]:
+    """校验定稿台账抽取产出（M4：独立 0.1/关 通道，纪律⑫ 两段式握手）。"""
+    if not isinstance(payload, dict):
+        return False, "台账抽取产出必须是 JSON 对象", None
+    try:
+        model = FinalizeExtractOutput.model_validate(payload)
+    except ValidationError as exc:
+        details = "；".join(
+            f"{'.'.join(str(x) for x in e['loc'])}：{e['msg']}" for e in exc.errors()[:5]
+        )
+        return False, f"台账抽取校验失败——{details}", None
+    return True, None, model

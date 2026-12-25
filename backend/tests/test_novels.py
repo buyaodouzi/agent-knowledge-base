@@ -177,3 +177,61 @@ def test_group_beliefs_same_content_not_contradiction():
     topics = novels._group_beliefs(facts, [_CharStub(1, "林昭"), _CharStub(2, "苏青梧")])
     assert len(topics) == 1
     assert topics[0]["contradiction"] is False
+
+
+# ---------- M4 纪律13/17：主模型按书锁定 + 审查异模型（_resolve_project_models） ----------
+
+def test_resolve_project_models_explicit_main_model(monkeypatch):
+    calls: list[dict] = []
+
+    async def _fake_resolve(db, **kw):
+        calls.append(kw)
+        return {"model": kw.get("model")} if kw.get("model") else None
+
+    monkeypatch.setattr(novels.llm_client, "resolve_chat_config", _fake_resolve)
+    main, review, err = asyncio.run(novels._resolve_project_models(None, "qwen3:32b", None))
+    assert (main, review, err) == ("qwen3:32b", None, None)
+    assert calls[-1] == {"model": "qwen3:32b", "no_env_fallback": True, "exact_only": True}
+
+
+def test_resolve_project_models_missing_main_model_errors(monkeypatch):
+    async def _fake_resolve(db, **kw):
+        return None
+
+    monkeypatch.setattr(novels.llm_client, "resolve_chat_config", _fake_resolve)
+    main, review, err = asyncio.run(novels._resolve_project_models(None, "ghost", None))
+    assert err and "ghost" in err and "按书锁定" in err
+
+
+def test_resolve_project_models_default_ollama(monkeypatch):
+    calls: list[dict] = []
+
+    async def _fake_resolve(db, **kw):
+        calls.append(kw)
+        if kw.get("model") is None and kw.get("prefer_provider") == "ollama":
+            return {"model": "qwen3:32b"}
+        return None
+
+    monkeypatch.setattr(novels.llm_client, "resolve_chat_config", _fake_resolve)
+    main, review, err = asyncio.run(novels._resolve_project_models(None, None, None))
+    assert (main, review, err) == ("qwen3:32b", None, None)
+
+
+def test_resolve_project_models_review_model_checked(monkeypatch):
+    async def _fake_resolve(db, **kw):
+        m = kw.get("model")
+        if m == "ghost-review":
+            return None
+        return {"model": m} if m else None
+
+    monkeypatch.setattr(novels.llm_client, "resolve_chat_config", _fake_resolve)
+    main, review, err = asyncio.run(novels._resolve_project_models(None, "qwen3:32b", "deepseek-chat"))
+    assert (main, review, err) == ("qwen3:32b", "deepseek-chat", None)
+    _, _, err2 = asyncio.run(novels._resolve_project_models(None, "qwen3:32b", "ghost-review"))
+    assert err2 and "审查模型「ghost-review」" in err2
+
+
+def test_chapter_out_carries_m4_fields():
+    """M4 抽取通道：ChapterOut 需携带 emotion_value/revision_count（L2 情感弧线/返修上限用）。"""
+    fields = set(novels.ChapterOut.model_fields)
+    assert {"emotion_value", "revision_count"} <= fields

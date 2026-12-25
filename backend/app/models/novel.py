@@ -46,6 +46,10 @@ class NovelProject(Base):
         Integer, nullable=False, server_default=text("0"), comment="章指针（0=尚未开始写章）"
     )
     main_model: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="按书锁定的主模型（纪律13）")
+    review_model: Mapped[str | None] = mapped_column(
+        String(64), nullable=True,
+        comment="审查环节临时异模型（纪律13：仅审查允许；空=用主模型）",
+    )
     status: Mapped[int] = mapped_column(
         TINYINT(unsigned=True), nullable=False, server_default=text("1"), comment="1=创作中 0=已完结"
     )

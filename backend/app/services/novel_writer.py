@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any, AsyncGenerator
 
 from sqlalchemy import func, select
@@ -27,21 +28,25 @@ from app.models import (
     NovelForeshadow,
     NovelProject,
 )
-from app.schemas.novel_stage import validate_draft_text, validate_stage_output
+from app.schemas.novel_stage import (
+    validate_draft_text,
+    validate_extract_output,
+    validate_stage_output,
+)
 from app.services import llm_client
 
 STAGE_ORDER = ["构思", "深化构思", "人物种子", "全书规划", "章节框架", "初稿", "审查", "定稿"]
 FINISH_STAGE = "全书收束"
 
-# §7.1 参数表：输出上限为 M1 保守值（设计文档理论值 ~49k/~33k/~71k，M4 调大）
+# §7.1 参数表（M4 按模型族归一后的输出上限：~49k 字符环 → 24000 tokens 等）
 STAGE_PARAMS: dict[str, dict[str, Any]] = {
-    "构思": {"temperature": 0.7, "effort": "高", "max_tokens": 16000},
-    "深化构思": {"temperature": 0.7, "effort": "高", "max_tokens": 16000},
-    "人物种子": {"temperature": 0.7, "effort": "轻", "max_tokens": 16000},
-    "全书规划": {"temperature": 0.4, "effort": "高", "max_tokens": 16000},
-    "章节框架": {"temperature": 0.7, "effort": "高", "max_tokens": 8000},
+    "构思": {"temperature": 0.7, "effort": "高", "max_tokens": 24000},
+    "深化构思": {"temperature": 0.7, "effort": "高", "max_tokens": 24000},
+    "人物种子": {"temperature": 0.7, "effort": "轻", "max_tokens": 24000},
+    "全书规划": {"temperature": 0.4, "effort": "高", "max_tokens": 24000},
+    "章节框架": {"temperature": 0.7, "effort": "高", "max_tokens": 16000},
     "初稿": {"temperature": 0.7, "effort": "中", "max_tokens": 24000},
-    "审查": {"temperature": 0.4, "effort": "高", "max_tokens": 8000},
+    "审查": {"temperature": 0.4, "effort": "高", "max_tokens": 16000},
     "定稿": {"temperature": 0.4, "effort": "轻", "max_tokens": 24000},
 }
 
@@ -54,8 +59,23 @@ RULE_CARDS: dict[str, str] = {
     "章节框架": "你的身份：情节设计师。只输出 JSON：{title, hook 本章看点, climax 戏眼, goal 目标, conflict 冲突, turn 转折, suspense 悬念, foreshadow_plan 本场伏笔安排, deviation_note 偏离大纲原因}。四元组（goal/conflict/turn/suspense）必填；偏离大纲必须显式写 deviation_note。",
     "初稿": "你的身份：小说家。只输出第 N 章正文纯文本，≥500 字。禁止输出 JSON、禁止加任何解释或标记。正文纯文本，不负责修改设定。",
     "审查": "你的身份：审稿编辑（独立批判人格）。只输出 JSON：{verdict 通过/返修, issues 数组[{problem,position,severity 高/中/低,suggestion}]}。只提问题不改稿；审查独立于初稿，不可对同一份稿手下留情。",
-    "定稿": "你的身份：定稿作家。基于原稿与审查问题清单独立修订（新上下文，禁止沿用审查语气）。只输出 JSON：{content 修订后全文, chapter_summary 一句话梗概, new_facts 数组[{fact_key,content,fact_type}], new_foreshadows 数组[{name,content,planted_chapter}], recycled_foreshadows 数组[{name,recycled_note}], belief_changes 数组[{fact_key,content,character 角色名（可空）}], emotion_value 整数}。belief_changes 是本章确立/改变的角色私有信念：必须写明持有者角色名；同一主题不同角色可以各持矛盾信念（各自一条）。emotion_value 为本章情感基调 -5..+5（-5 极度压抑绝望、0 中性、+5 极度高扬圆满）。new_* 可为空数组。示例：{\"content\":\"修订后正文（≥500字）\",\"chapter_summary\":\"本章一句话\",\"new_facts\":[],\"new_foreshadows\":[],\"recycled_foreshadows\":[],\"belief_changes\":[{\"fact_key\":\"父亲之死真相\",\"content\":\"林昭相信父亲死于山贼之手\",\"character\":\"林昭\"}],\"emotion_value\":1}",
+    "定稿": "你的身份：定稿作家。基于原稿与审查问题清单独立修订（新上下文，禁止沿用审查语气）。只输出 JSON：{content 修订后全文（≥500 字）, emotion_value 本章情感基调整数 -5..+5（-5 极度压抑绝望、0 中性、+5 极度高扬圆满）}。台账增量（新事实/伏笔/信念变化）不在此环节输出，由后续台账抽取通道单独处理。示例：{\"content\":\"修订后正文（≥500字）\",\"emotion_value\":1}",
 }
+
+# M4 台账抽取规则卡（0.1/关 低随机通道）：只抽不改，输出契约独立于定稿正文
+EXTRACT_RULE_CARD = (
+    "你的身份：台账抽取器（0.1 低温/关闭思考的确定性通道）。"
+    "基于给定正文，只输出 JSON：{chapter_summary 本章一句话梗概, new_facts 数组"
+    "[{fact_key 确定性键（≤64字）, content 事实内容, fact_type 整数（0=世界事实/1=角色私有信念/2=假设分支，"
+    "默认0）}], new_foreshadows 数组[{name 伏笔名, content 内容, planted_chapter 埋设章号}], "
+    "recycled_foreshadows 数组[{name 本章已回收的伏笔名, recycled_note 回收说明}], "
+    "belief_changes 数组[{fact_key 确定性键, content 该角色相信的版本, character 持有者角色名（可空）}], "
+    "emotion_value 本章情感基调 -5..+5（与定稿一致）}。"
+    "铁律：①不创作、不改写正文，只抽取正文中已确立的信息；②fact_key 与已有键同主题时必须复用同名键"
+    "（覆盖式写回，禁止同义新键）；③belief_changes 同一主题不同角色各写一条（允许互相矛盾）；"
+    "④new_foreshadows 只收本章新埋设、正文中确有伏笔苗头的线索；⑤recycled_foreshadows 只收本章明确兑现的伏笔；"
+    "⑥无对应产出时给空数组，禁止编造。"
+)
 
 _STAGE_TASKS: dict[str, str] = {
     "构思": "根据用户想法与必看板，完成小说构思。只输出 JSON，不要任何解释。",
@@ -65,7 +85,7 @@ _STAGE_TASKS: dict[str, str] = {
     "章节框架": "为第 {chapter_no} 章产出章节框架（四元组）。只输出 JSON。",
     "初稿": "严格按必看板与本章框架撰写第 {chapter_no} 章正文。",
     "审查": "以独立批判人格审查第 {chapter_no} 章初稿，输出逐条问题清单。只输出 JSON。",
-    "定稿": "基于第 {chapter_no} 章原稿与审查问题清单独立修订，输出修订全文与台账增量。只输出 JSON。",
+    "定稿": "基于第 {chapter_no} 章原稿与审查问题清单独立修订，输出修订全文与情感值。只输出 JSON（content+emotion_value）。",
 }
 
 # 章节阶段（需要章号与章节台账的阶段）
@@ -77,6 +97,62 @@ MEMORY_BUDGET = 4000               # planned reconstruction 记忆块字符预�
 STALE_FORESHADOW_CHAPTERS = 20     # 开放线索超过该章数未回收 → 闭包警告
 MAX_REVISIONS = 3                  # 返修重写次数上限，达到后强制通过（防不收敛）
 AGGREGATE_FACT_TYPE = 3            # 聚合/闭包节点 fact_type（程序写入，不进四视图）
+
+# M4 常量：模型适配层
+EXTRACT_PARAMS = {"temperature": 0.1, "effort": "关", "max_tokens": 4096}  # 台账抽取独立通道（纪律⑫）
+MAX_CONSECUTIVE_FAILURES = 3       # 连续模型失败 ≥3 次 → 熔断（纪律⑰）
+BREAKER_WINDOW = 300.0             # 熔断窗口 5 分钟，到期半开自动放行（自愈）
+
+# 熔断器状态：project_id -> (连续失败次数, 首次失败时间戳)；进程内（重启即复位）
+_failure_states: dict[int, tuple[int, float]] = {}
+
+
+def _breaker_check(project_id: int) -> str | None:
+    """熔断检查：返回阻断原因；窗口到期自动半开放行并复位计数（自愈）。"""
+    state = _failure_states.get(project_id)
+    if not state:
+        return None
+    count, first = state
+    if count >= MAX_CONSECUTIVE_FAILURES:
+        elapsed = time.time() - first
+        if elapsed < BREAKER_WINDOW:
+            remain = int(BREAKER_WINDOW - elapsed)
+            return (
+                f"模型连续失败 {count} 次，已熔断（纪律⑰：不静默换模型/不无限重试）。"
+                f"约 {remain} 秒后自动放行重试；请先检查模型接入配置（admin → 模型管理）。"
+            )
+        _failure_states.pop(project_id, None)
+    return None
+
+
+def _breaker_fail(project_id: int) -> None:
+    count, _first = _failure_states.get(project_id, (0, time.time()))
+    _failure_states[project_id] = (count + 1, time.time())
+
+
+def _breaker_reset(project_id: int) -> None:
+    _failure_states.pop(project_id, None)
+
+
+async def _resolve_stage_cfg(
+    db: AsyncSession, project: NovelProject, stage: str
+) -> dict[str, Any] | None:
+    """M4 模型族归一：按环节解析接入配置。
+
+    - 审查环节：review_model 临时异模型（纪律⑬ 唯一允许的环节）；空则主模型。
+    - 其余环节：主模型按书锁定（main_model），no_env_fallback=True——配置缺失返回 None，
+      由调用方显式报错（纪律⑰ 不静默换模型）。
+    - main_model 为空的遗留项目：回退默认 Ollama（裁决 A）。
+    """
+    if stage == "审查" and project.review_model:
+        return await llm_client.resolve_chat_config(
+            db, model=project.review_model, no_env_fallback=True, exact_only=True
+        )
+    if project.main_model:
+        return await llm_client.resolve_chat_config(
+            db, model=project.main_model, no_env_fallback=True, exact_only=True
+        )
+    return await llm_client.resolve_chat_config(db, prefer_provider="ollama")
 
 _LOCKS: dict[int, asyncio.Lock] = {}
 
@@ -397,7 +473,7 @@ async def _maybe_aggregate_volume(db: AsyncSession, project: NovelProject) -> st
     for c in chapters:
         ev = c.emotion_value if c.emotion_value is not None else "未标"
         lines.append(f"第{c.chapter_no}章《{c.title or ''}》：{c.summary or ''}（情感值 {ev}）")
-    cfg = await llm_client.resolve_chat_config(db, model=project.main_model, prefer_provider="ollama")
+    cfg = await _resolve_stage_cfg(db, project, "章节框架")
     if cfg is None:
         return None
     prompt = (
@@ -609,30 +685,123 @@ async def _run_json_stage(
     ledgers: dict[str, Any],
     instruction: str = "",
 ) -> dict[str, Any]:
-    """JSON 环执行：调 LLM → 校验产出；纪律⑱ 空产出降思考档重试一次。"""
+    """JSON 环执行：调 LLM → 校验产出；纪律⑱ 空产出降思考档重试一次。
+
+    M4：模型族归一（_resolve_stage_cfg：按环节/锁定/异模型）+ 熔断（纪律⑰：
+    ModelCallError → _breaker_fail 计数，成功 → _breaker_reset；连续失败 ≥3 阻断）。
+    """
     params = STAGE_PARAMS[stage]
-    # 裁决 A：小说创作固定本地 Ollama；主模型按书锁定（纪律⑬）
-    cfg = await llm_client.resolve_chat_config(db, model=project.main_model, prefer_provider="ollama")
+    blocked = _breaker_check(project.id)
+    if blocked:
+        return {"ok": False, "error": blocked}
+    cfg = await _resolve_stage_cfg(db, project, stage)
     if cfg is None:
+        if stage == "审查" and project.review_model:
+            return {
+                "ok": False,
+                "error": (
+                    f"审查模型「{project.review_model}」无可用接入配置"
+                    "（纪律⑰：不静默换模型，请检查 admin → 模型管理）"
+                ),
+            }
+        if project.main_model:
+            return {
+                "ok": False,
+                "error": (
+                    f"主模型「{project.main_model}」无可用接入配置"
+                    "（纪律⑰：不静默换模型，请检查 admin → 模型管理）"
+                ),
+            }
         return {"ok": False, "error": "未配置可用对话模型（llm_provider）"}
-    effort = llm_client.REASONING_EFFORT_MAP.get(params["effort"])
     last_err: str | None = None
     for attempt in range(2):
         temp = params["temperature"] if attempt == 0 else max(0.0, params["temperature"] - 0.2)
-        eff = effort if attempt == 0 else None
+        eff = params["effort"] if attempt == 0 else None  # M4：原始档（高/中/轻/关），按模型族归一在 llm_client 内
         messages = _stage_messages(stage, board, chapter_no, ledgers, instruction)
-        data = await llm_client.chat_json(
-            messages, cfg=cfg, temperature=temp,
-            max_tokens=params["max_tokens"], timeout=300.0, reasoning_effort=eff,
-        )
+        try:
+            data = await llm_client.chat_json(
+                messages, cfg=cfg, temperature=temp,
+                max_tokens=params["max_tokens"], timeout=600.0, reasoning_effort=eff,
+                strict=True,
+            )
+        except llm_client.ModelCallError as exc:
+            _breaker_fail(project.id)
+            last_err = f"模型调用失败（{exc}）"
+            continue
         if data is None:
             last_err = "模型未返回有效 JSON"
             continue
         ok, err, model = validate_stage_output(stage, data)
         if ok:
+            _breaker_reset(project.id)
             return {"ok": True, "model": model}
         last_err = err
     return {"ok": False, "error": f"{stage} 产出未通过校验（已降档重试一次）：{last_err}"}
+
+
+async def _extract_ledgers(
+    db: AsyncSession, project: NovelProject, chapter_no: int, content: str
+) -> Any | None:
+    """M4 台账抽取（纪律⑫ 两段式握手）：定稿后走独立 0.1/关 低随机通道，只抽不改。
+
+    失败策略 fail-open：正文照常定稿，写 fact「抽取失败@第N章」(fact_type=3) 留痕；
+    ModelCallError 计入熔断（纪律⑰），业务校验失败不计数。
+    """
+    params = EXTRACT_PARAMS
+    blocked = _breaker_check(project.id)
+    if blocked:
+        await _upsert_fact(
+            db, project.id, f"抽取失败@第{chapter_no}章", blocked, fact_type=AGGREGATE_FACT_TYPE
+        )
+        return None
+    cfg = await _resolve_stage_cfg(db, project, "定稿")
+    if cfg is None:
+        await _upsert_fact(
+            db, project.id, f"抽取失败@第{chapter_no}章",
+            "模型接入不可用（纪律⑰：不静默换模型）", fact_type=AGGREGATE_FACT_TYPE,
+        )
+        return None
+    ledgers = await _load_ledgers(db, project.id)
+    keys = [f.fact_key for f in ledgers["facts"] if f.fact_type != AGGREGATE_FACT_TYPE]
+    open_fs = [f.name for f in ledgers["foreshadows"] if f.status == 0]
+    names = [c.name for c in ledgers["characters"]]
+    context = (
+        "## 已有确定性键（新事实必须复用同名键，禁止同义新键）\n"
+        + ("、".join(keys) if keys else "(空)")
+        + "\n## 开放伏笔（可回收候选）\n"
+        + ("、".join(open_fs) if open_fs else "(无)")
+        + "\n## 人物清单\n"
+        + ("、".join(names) if names else "(无)")
+    )
+    messages = [
+        {"role": "system", "content": EXTRACT_RULE_CARD},
+        {"role": "user", "content": f"{context}\n\n## 第 {chapter_no} 章定稿正文\n{content}"},
+    ]
+    try:
+        data = await llm_client.chat_json(
+            messages, cfg=cfg, temperature=params["temperature"],
+            max_tokens=params["max_tokens"], timeout=300.0,
+            reasoning_effort=params["effort"], strict=True,
+        )
+    except llm_client.ModelCallError as exc:
+        _breaker_fail(project.id)
+        await _upsert_fact(
+            db, project.id, f"抽取失败@第{chapter_no}章",
+            f"模型调用失败：{exc}", fact_type=AGGREGATE_FACT_TYPE,
+        )
+        return None
+    if data is None:
+        await _upsert_fact(
+            db, project.id, f"抽取失败@第{chapter_no}章", "模型未返回有效 JSON", fact_type=AGGREGATE_FACT_TYPE
+        )
+        return None
+    ok, err, model = validate_extract_output(data)
+    if not ok:
+        await _upsert_fact(
+            db, project.id, f"抽取失败@第{chapter_no}章", err or "校验失败", fact_type=AGGREGATE_FACT_TYPE
+        )
+        return None
+    return model
 
 
 async def _write_stage_output(
@@ -681,21 +850,28 @@ async def _write_stage_output(
         ch = await _get_or_create_chapter(db, project.id, chapter_no)
         ch.content = model.content
         ch.status = 1
-        ch.summary = model.chapter_summary
         ch.tokens = len(model.content)
         ch.emotion_value = _emotion_clamped(model.emotion_value)
+        # M4 两段式握手（纪律⑫）：台账增量走独立 0.1/关 抽取通道，不再由定稿正文混产
+        extract = await _extract_ledgers(db, project, chapter_no, model.content)
+        if extract is None:
+            ch.summary = "(台账抽取失败，见台账「抽取失败」节点)"
+            return f"第 {chapter_no} 章定稿完成（{len(model.content)} 字）｜台账抽取失败，已降级留痕"
+        ch.summary = extract.chapter_summary
+        if extract.emotion_value is not None:
+            ch.emotion_value = _emotion_clamped(extract.emotion_value)
         span = f"第 {chapter_no} 章·定稿"
-        for f in model.new_facts:
+        for f in extract.new_facts:
             await _upsert_fact(
                 db, project.id, f.get("fact_key", ""), f.get("content", ""),
                 fact_type=_parse_fact_type(f.get("fact_type")), source_span=span,
             )
-        for f in model.new_foreshadows:
+        for f in extract.new_foreshadows:
             await _upsert_foreshadow(
                 db, project.id, f.get("name", ""), f.get("content"),
                 _as_int(f.get("planted_chapter"), chapter_no),
             )
-        for f in model.recycled_foreshadows:
+        for f in extract.recycled_foreshadows:
             row = (
                 await db.execute(
                     select(NovelForeshadow).where(
@@ -708,7 +884,7 @@ async def _write_stage_output(
                 row.status = 1
                 row.recycled_chapter = chapter_no
                 row.recycled_note = f.get("recycled_note")
-        for bc in model.belief_changes:
+        for bc in extract.belief_changes:
             char_id = await _resolve_character_id(db, project.id, bc.character) if bc.character else None
             key = _belief_fact_key(bc.fact_key, bc.character)
             await _upsert_fact(
@@ -717,8 +893,8 @@ async def _write_stage_output(
             )
         return (
             f"第 {chapter_no} 章定稿完成（{len(model.content)} 字）｜"
-            f"写回台账：新事实 {len(model.new_facts)} 条、新伏笔 {len(model.new_foreshadows)} 条、"
-            f"回收伏笔 {len(model.recycled_foreshadows)} 条、信念变化 {len(model.belief_changes)} 条"
+            f"写回台账：新事实 {len(extract.new_facts)} 条、新伏笔 {len(extract.new_foreshadows)} 条、"
+            f"回收伏笔 {len(extract.recycled_foreshadows)} 条、信念变化 {len(extract.belief_changes)} 条"
         )
     return f"{stage} 完成"
 
@@ -739,6 +915,9 @@ async def run_stage(
             "ok": False,
             "error": f"状态机校验失败：当前环节是「{project.current_stage}」，不能执行「{stage}」（纪律⑨：环节迁移由程序裁决）",
         }
+    blocked = _breaker_check(project.id)
+    if blocked:
+        return {"ok": False, "error": blocked}
     async with _project_lock(project.id):
         # M3 层级聚合：卷末+1 章时先补卷摘要（fail-open），供必看板⑧检索
         if stage == "章节框架":
@@ -772,32 +951,50 @@ async def run_draft_stream(
         yield {"type": "error", "content": f"状态机校验失败：当前环节是「{project.current_stage}」，不能执行「初稿」"}
         return
     async with _project_lock(project.id):
+        blocked = _breaker_check(project.id)
+        if blocked:
+            yield {"type": "error", "content": blocked}
+            return
         params = STAGE_PARAMS[stage]
-        # 裁决 A：小说创作固定本地 Ollama；主模型按书锁定（纪律⑬）
-        cfg = await llm_client.resolve_chat_config(db, model=project.main_model, prefer_provider="ollama")
+        # M4：模型族归一 + 主模型按书锁定（纪律⑬/⑰）
+        cfg = await _resolve_stage_cfg(db, project, stage)
         if cfg is None:
-            yield {"type": "error", "content": "未配置可用对话模型（llm_provider）"}
+            yield {
+                "type": "error",
+                "content": (
+                    f"主模型「{project.main_model}」无可用接入配置"
+                    "（纪律⑰：不静默换模型，请检查 admin → 模型管理）"
+                ),
+            }
             return
         ledgers = await _load_ledgers(db, project.id)
         board = _build_board(project, ledgers, stage, project.current_chapter, instruction)
         chapter_no = project.current_chapter
-        effort = llm_client.REASONING_EFFORT_MAP.get(params["effort"])
 
         for attempt in range(2):
             temp = params["temperature"] if attempt == 0 else max(0.0, params["temperature"] - 0.2)
-            eff = effort if attempt == 0 else None
+            eff = params["effort"] if attempt == 0 else None  # M4：原始档，llm_client 内按模型族归一
             messages = _stage_messages(stage, board, chapter_no, ledgers, instruction)
             chunks: list[str] = []
-            async for piece in llm_client.chat_stream(
-                messages, cfg=cfg, temperature=temp,
-                max_tokens=params["max_tokens"], timeout=600.0, reasoning_effort=eff,
-            ):
-                chunks.append(piece)
-                if attempt == 0:
-                    yield {"type": "delta", "content": piece}
+            try:
+                async for piece in llm_client.chat_stream(
+                    messages, cfg=cfg, temperature=temp,
+                    max_tokens=params["max_tokens"], timeout=600.0, reasoning_effort=eff,
+                    strict=True,
+                ):
+                    chunks.append(piece)
+                    if attempt == 0:
+                        yield {"type": "delta", "content": piece}
+            except llm_client.ModelCallError as exc:
+                _breaker_fail(project.id)
+                if attempt == 1:
+                    yield {"type": "error", "content": f"初稿模型调用失败（{exc}），已计入熔断（纪律⑰）"}
+                    return
+                continue
             text = "".join(chunks)
             ok, err = validate_draft_text(text)
             if ok:
+                _breaker_reset(project.id)
                 ch = await _get_or_create_chapter(db, project.id, chapter_no)
                 ch.content = text
                 ch.status = 0

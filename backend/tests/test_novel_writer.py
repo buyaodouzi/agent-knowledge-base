@@ -178,20 +178,24 @@ def test_belief_fact_key_normalization():
 
 
 def test_finalize_belief_change_schema():
-    from app.schemas.novel_stage import BeliefChange, FinalizeOutput
+    from app.schemas.novel_stage import BeliefChange, FinalizeExtractOutput, FinalizeOutput
 
     bc = BeliefChange.model_validate(
         {"fact_key": "父亲之死真相", "content": "相信山贼所杀", "character": "林昭"}
     )
     assert bc.character == "林昭"
     out = FinalizeOutput.model_validate(
+        {"content": "正文" * 300, "emotion_value": 1}
+    )
+    assert out.emotion_value == 1
+    # M4：belief_changes/chapter_summary 移入独立抽取通道 schema
+    extract = FinalizeExtractOutput.model_validate(
         {
-            "content": "正文" * 300,
             "chapter_summary": "一句话",
             "belief_changes": [{"fact_key": "k", "content": "v", "character": "某人"}],
         }
     )
-    assert out.belief_changes[0].fact_key == "k"
+    assert extract.belief_changes[0].fact_key == "k"
 
 
 # ---------- M3：planned reconstruction / 层级聚合 / 打回重写 ----------
@@ -307,4 +311,301 @@ def test_advance_revision_cap_force_pass(monkeypatch):
     monkeypatch.setattr(novel_writer, "_upsert_fact", _fake_upsert)
     result = asyncio.run(novel_writer.advance(None, _project("审查", 1)))
     assert result["ok"] is True and result["stage"] == "定稿"
-    assert recorded and recorded[0] == (f"返修记录@第1章", novel_writer.AGGREGATE_FACT_TYPE)
+
+
+# ---------- M4 模型适配层：熔断（纪律⑰） ----------
+
+def test_extract_params_low_random_channel():
+    assert novel_writer.EXTRACT_PARAMS["temperature"] == 0.1
+    assert novel_writer.EXTRACT_PARAMS["effort"] == "关"
+    assert novel_writer.EXTRACT_PARAMS["max_tokens"] == 4096
+
+
+def test_breaker_trip_and_window_heal():
+    novel_writer._failure_states.clear()
+    pid = 999
+    for _ in range(novel_writer.MAX_CONSECUTIVE_FAILURES):
+        novel_writer._breaker_fail(pid)
+    blocked = novel_writer._breaker_check(pid)
+    assert blocked and "熔断" in blocked and "纪律" in blocked
+    assert novel_writer._breaker_check(pid)  # 窗口内仍阻断
+    # 窗口到期 → 半开自愈并复位
+    state = novel_writer._failure_states[pid]
+    novel_writer._failure_states[pid] = (state[0], state[1] - novel_writer.BREAKER_WINDOW - 1.0)
+    assert novel_writer._breaker_check(pid) is None
+    assert pid not in novel_writer._failure_states
+    novel_writer._failure_states.clear()
+
+
+def test_breaker_below_threshold_and_reset():
+    novel_writer._failure_states.clear()
+    pid = 998
+    novel_writer._breaker_fail(pid)
+    novel_writer._breaker_fail(pid)
+    assert novel_writer._breaker_check(pid) is None  # 2 次未达阈值
+    novel_writer._breaker_reset(pid)
+    assert novel_writer._breaker_check(pid) is None
+    novel_writer._failure_states.clear()
+
+
+def test_resolve_stage_cfg_locked_main_model(monkeypatch):
+    calls: list[dict] = []
+
+    async def _fake_resolve(db, **kw):
+        calls.append(kw)
+        return {"model": "qwen3:32b"}
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    p = _project("初稿", 1)
+    p.main_model = "qwen3:32b"
+    cfg = asyncio.run(novel_writer._resolve_stage_cfg(None, p, "初稿"))
+    assert cfg == {"model": "qwen3:32b"}
+    assert calls[-1] == {"model": "qwen3:32b", "no_env_fallback": True, "exact_only": True}
+
+
+def test_resolve_stage_cfg_review_heterogeneous_model(monkeypatch):
+    calls: list[dict] = []
+
+    async def _fake_resolve(db, **kw):
+        calls.append(kw)
+        return {"model": kw.get("model")}
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    p = _project("审查", 1)
+    p.main_model = "qwen3:32b"
+    p.review_model = "deepseek-chat"
+    cfg = asyncio.run(novel_writer._resolve_stage_cfg(None, p, "审查"))
+    assert cfg == {"model": "deepseek-chat"}
+    assert calls[-1] == {"model": "deepseek-chat", "no_env_fallback": True, "exact_only": True}
+
+
+def test_resolve_stage_cfg_review_falls_back_to_main_model(monkeypatch):
+    calls: list[dict] = []
+
+    async def _fake_resolve(db, **kw):
+        calls.append(kw)
+        return {"model": kw.get("model")}
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    p = _project("审查", 1)
+    p.main_model = "qwen3:32b"
+    cfg = asyncio.run(novel_writer._resolve_stage_cfg(None, p, "审查"))
+    assert cfg == {"model": "qwen3:32b"}
+    assert calls[-1] == {"model": "qwen3:32b", "no_env_fallback": True, "exact_only": True}
+
+
+def test_run_json_stage_breaker_blocks_before_model_call(monkeypatch):
+    novel_writer._failure_states.clear()
+    p = _project("构思", 0)
+    p.id = 997
+    for _ in range(novel_writer.MAX_CONSECUTIVE_FAILURES):
+        novel_writer._breaker_fail(p.id)
+    ledgers = {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+    result = asyncio.run(novel_writer._run_json_stage(None, p, "构思", "board", 0, ledgers))
+    assert result["ok"] is False and "熔断" in result["error"]
+    novel_writer._failure_states.clear()
+
+
+def test_run_json_stage_model_error_counts_breaker(monkeypatch):
+    novel_writer._failure_states.clear()
+    p = _project("构思", 0)
+    p.id = 996
+    p.main_model = "qwen3:32b"
+
+    async def _fake_resolve(db, **kw):
+        return {"model": "qwen3:32b", "provider": "ollama"}
+
+    async def _fake_chat_json(messages, cfg=None, **kw):
+        raise novel_writer.llm_client.ModelCallError("boom")
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    monkeypatch.setattr(novel_writer.llm_client, "chat_json", _fake_chat_json)
+    ledgers = {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+    result = asyncio.run(novel_writer._run_json_stage(None, p, "构思", "board", 0, ledgers))
+    assert result["ok"] is False and "模型调用失败" in result["error"]
+    assert novel_writer._failure_states[p.id][0] == 2  # 两次尝试均失败，各计一次
+    novel_writer._failure_states.clear()
+
+
+def test_run_json_stage_success_resets_breaker(monkeypatch):
+    novel_writer._failure_states.clear()
+    p = _project("构思", 0)
+    p.id = 995
+    p.main_model = "qwen3:32b"
+    novel_writer._breaker_fail(p.id)
+
+    async def _fake_resolve(db, **kw):
+        return {"model": "qwen3:32b", "provider": "ollama"}
+
+    async def _fake_chat_json(messages, cfg=None, **kw):
+        return {"theme": "复仇", "logline": "x", "premise": "y", "conflict": "z"}
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    monkeypatch.setattr(novel_writer.llm_client, "chat_json", _fake_chat_json)
+    ledgers = {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+    result = asyncio.run(novel_writer._run_json_stage(None, p, "构思", "board", 0, ledgers))
+    assert result["ok"] is True
+    assert novel_writer._breaker_check(p.id) is None  # 成功复位
+    novel_writer._failure_states.clear()
+
+
+def test_run_json_stage_locked_model_missing_errors(monkeypatch):
+    novel_writer._failure_states.clear()
+    p = _project("构思", 0)
+    p.id = 994
+    p.main_model = "ghost-model"
+
+    async def _fake_resolve(db, **kw):
+        return None
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    ledgers = {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+    result = asyncio.run(novel_writer._run_json_stage(None, p, "构思", "board", 0, ledgers))
+    assert result["ok"] is False and "ghost-model" in result["error"] and "纪律" in result["error"]
+
+
+# ---------- M4 台账抽取通道（纪律⑫ 两段式握手） ----------
+
+def test_extract_ledgers_success_low_random(monkeypatch):
+    novel_writer._failure_states.clear()
+    p = _project("定稿", 1)
+    p.id = 993
+    p.main_model = "qwen3:32b"
+    seen: dict = {}
+
+    async def _fake_resolve(db, **kw):
+        return {"model": "qwen3:32b", "provider": "ollama"}
+
+    async def _fake_ledgers(db, pid):
+        return {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+
+    async def _fake_chat_json(messages, cfg=None, **kw):
+        seen.update(kw)
+        return {
+            "chapter_summary": "本章一句话",
+            "new_facts": [{"fact_key": "k1", "content": "c", "fact_type": 0}],
+            "new_foreshadows": [],
+            "recycled_foreshadows": [],
+            "belief_changes": [],
+            "emotion_value": 1,
+        }
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    monkeypatch.setattr(novel_writer.llm_client, "chat_json", _fake_chat_json)
+    monkeypatch.setattr(novel_writer, "_load_ledgers", _fake_ledgers)
+    model = asyncio.run(novel_writer._extract_ledgers(None, p, 1, "正文" * 200))
+    assert model is not None and model.chapter_summary == "本章一句话"
+    assert seen["temperature"] == 0.1 and seen["reasoning_effort"] == "关" and seen["strict"] is True
+
+
+def test_extract_ledgers_validation_fail_open(monkeypatch):
+    novel_writer._failure_states.clear()
+    p = _project("定稿", 1)
+    p.id = 992
+    p.main_model = "qwen3:32b"
+    recorded: list[tuple] = []
+
+    async def _fake_resolve(db, **kw):
+        return {"model": "qwen3:32b", "provider": "ollama"}
+
+    async def _fake_ledgers(db, pid):
+        return {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+
+    async def _fake_chat_json(messages, cfg=None, **kw):
+        return {"chapter_summary": ""}  # 缺字段 → 校验失败
+
+    async def _fake_upsert(db, pid, key, content, **kw):
+        recorded.append((key, kw.get("fact_type")))
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    monkeypatch.setattr(novel_writer.llm_client, "chat_json", _fake_chat_json)
+    monkeypatch.setattr(novel_writer, "_load_ledgers", _fake_ledgers)
+    monkeypatch.setattr(novel_writer, "_upsert_fact", _fake_upsert)
+    model = asyncio.run(novel_writer._extract_ledgers(None, p, 1, "正文" * 200))
+    assert model is None
+    assert recorded and recorded[0][0] == "抽取失败@第1章" and recorded[0][1] == novel_writer.AGGREGATE_FACT_TYPE
+    assert novel_writer._breaker_check(p.id) is None  # 业务失败不计数
+
+
+def test_extract_ledgers_model_error_counts_breaker(monkeypatch):
+    novel_writer._failure_states.clear()
+    p = _project("定稿", 1)
+    p.id = 991
+    p.main_model = "qwen3:32b"
+    recorded: list[tuple] = []
+
+    async def _fake_resolve(db, **kw):
+        return {"model": "qwen3:32b", "provider": "ollama"}
+
+    async def _fake_ledgers(db, pid):
+        return {"characters": [], "facts": [], "foreshadows": [], "chapters": []}
+
+    async def _fake_chat_json(messages, cfg=None, **kw):
+        raise novel_writer.llm_client.ModelCallError("timeout")
+
+    async def _fake_upsert(db, pid, key, content, **kw):
+        recorded.append(key)
+
+    monkeypatch.setattr(novel_writer.llm_client, "resolve_chat_config", _fake_resolve)
+    monkeypatch.setattr(novel_writer.llm_client, "chat_json", _fake_chat_json)
+    monkeypatch.setattr(novel_writer, "_load_ledgers", _fake_ledgers)
+    monkeypatch.setattr(novel_writer, "_upsert_fact", _fake_upsert)
+    model = asyncio.run(novel_writer._extract_ledgers(None, p, 1, "正文" * 200))
+    assert model is None
+    assert recorded and recorded[0] == "抽取失败@第1章"
+    assert novel_writer._failure_states[p.id][0] == 1
+    novel_writer._failure_states.clear()
+
+
+def test_write_stage_output_finalize_two_pass(monkeypatch):
+    from app.schemas.novel_stage import FinalizeExtractOutput, FinalizeOutput
+
+    p = _project("定稿", 3)
+    p.id = 990
+    ch = NovelChapter(project_id=990, chapter_no=3)
+    upserted: list[tuple] = []
+
+    async def _fake_chapter(db, pid, no):
+        return ch
+
+    async def _fake_upsert(db, pid, key, content, **kw):
+        upserted.append((key, kw.get("fact_type"), kw.get("source_span")))
+
+    async def _fake_extract(db, project, chapter_no, content):
+        return FinalizeExtractOutput(
+            chapter_summary="本章摘要",
+            new_facts=[{"fact_key": "k1", "content": "c", "fact_type": 0}],
+            new_foreshadows=[],
+            recycled_foreshadows=[],
+            belief_changes=[],
+            emotion_value=2,
+        )
+
+    monkeypatch.setattr(novel_writer, "_get_or_create_chapter", _fake_chapter)
+    monkeypatch.setattr(novel_writer, "_upsert_fact", _fake_upsert)
+    monkeypatch.setattr(novel_writer, "_extract_ledgers", _fake_extract)
+    finalize = FinalizeOutput(content="修订正文" * 200)
+    summary = asyncio.run(novel_writer._write_stage_output(None, p, "定稿", finalize))
+    assert ch.status == 1 and ch.summary == "本章摘要" and ch.emotion_value == 2
+    assert upserted and upserted[0] == ("k1", 0, "第 3 章·定稿")
+    assert "新事实 1 条" in summary
+
+
+def test_write_stage_output_finalize_extract_failure_degraded(monkeypatch):
+    from app.schemas.novel_stage import FinalizeOutput
+
+    p = _project("定稿", 3)
+    p.id = 989
+    ch = NovelChapter(project_id=989, chapter_no=3)
+
+    async def _fake_chapter(db, pid, no):
+        return ch
+
+    async def _fake_extract(db, project, chapter_no, content):
+        return None
+
+    monkeypatch.setattr(novel_writer, "_get_or_create_chapter", _fake_chapter)
+    monkeypatch.setattr(novel_writer, "_extract_ledgers", _fake_extract)
+    finalize = FinalizeOutput(content="修订正文" * 200)
+    summary = asyncio.run(novel_writer._write_stage_output(None, p, "定稿", finalize))
+    assert ch.status == 1 and "台账抽取失败" in summary

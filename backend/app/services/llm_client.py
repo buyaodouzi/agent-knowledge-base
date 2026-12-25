@@ -26,8 +26,65 @@ from app.core.security import decrypt_secret
 from app.models import LlmProvider
 
 # 思考档 → DeepSeek reasoning_effort 映射（与 AI-Platform REASONING_EFFORT_MAP 对齐）。
-# 关 = 不发送该参数；Ollama 无思考档概念，静默忽略。
+# 关 = 不发送该参数；Ollama 用 think 布尔（仅 qwen3 等支持思考开关的模型族）。
 REASONING_EFFORT_MAP: dict[str, str | None] = {"高": "max", "中": "high", "轻": "low", "关": None}
+
+# Ollama 思考档映射：高/中 → think=True（模型自身深度思考）；轻/关 → think=False（直出）。
+OLLAMA_THINK_MAP: dict[str, bool] = {"高": True, "中": True, "轻": False, "关": False}
+
+
+class ModelCallError(Exception):
+    """模型调用层错误（纪律⑰ 错误分类）：网络/超时/非200 响应。
+
+    与业务错误（校验失败、空产出）区分开：业务错误原样上抛给状态机处理；
+    本异常由调用方决定是否计入熔断计数。
+    """
+
+
+def _supports_think(cfg: dict[str, Any]) -> bool:
+    """Ollama 模型族归一：仅 qwen3 系列支持 think 开关。"""
+    model = (cfg.get("model") or "").lower()
+    return cfg.get("provider") == "ollama" and "qwen3" in model
+
+
+def _build_request_body(
+    cfg: dict[str, Any],
+    messages: list[dict],
+    max_tokens: int,
+    temperature: float | None,
+    reasoning_effort: str | None,
+    stream: bool,
+) -> dict[str, Any]:
+    """按 (环节参数 × 模型族) 归一化构建请求体（纪律⑭ 参数按环注入、按模型族归一）。
+
+    - temperature：所有模型族通用，None 时不发送（服务端默认）。
+    - Ollama：num_ctx 透传；qwen3 族按思考档映射 think 布尔（默认不传）。
+    - DeepSeek：reasoning_effort 映射为 max/high/low；deepseek-reasoner 不发送（该族不支持）。
+    """
+    body: dict[str, Any] = {
+        "model": cfg["model"],
+        "messages": messages,
+        "max_tokens": max_tokens,
+    }
+    if stream:
+        body["stream"] = True
+    if temperature is not None:
+        body["temperature"] = temperature
+    provider = cfg.get("provider")
+    model_name = (cfg.get("model") or "").lower()
+    if provider == "ollama":
+        eff_ctx = cfg.get("num_ctx") or settings.llm_context
+        if eff_ctx and eff_ctx > 0:
+            body["num_ctx"] = eff_ctx
+        if reasoning_effort and reasoning_effort in OLLAMA_THINK_MAP and _supports_think(cfg):
+            body["think"] = OLLAMA_THINK_MAP[reasoning_effort]
+    elif provider == "deepseek":
+        # 兼容两态：原始档（高/中/轻/关）经 REASONING_EFFORT_MAP 归一；已是 max/high/low 则直透。
+        if reasoning_effort and "reasoner" not in model_name:
+            mapped = REASONING_EFFORT_MAP.get(reasoning_effort, reasoning_effort)
+            if mapped:
+                body["reasoning_effort"] = mapped
+    return body
 
 
 async def resolve_chat_config(
@@ -35,11 +92,17 @@ async def resolve_chat_config(
     *,
     model: str | None = None,
     prefer_provider: str | None = None,
+    no_env_fallback: bool = False,
+    exact_only: bool = False,
 ) -> dict[str, Any] | None:
     """解析对话模型接入配置，返回 {model, base_url, api_key, provider}；不可用返回 None。
 
     优先级：精确 model 匹配（纪律⑬ 按书锁定）→ prefer_provider 指定厂商（裁决 A：
     小说创作固定 Ollama）→ LlmProvider 默认接入点 → settings.llm_* 回退。
+    no_env_fallback=True 时禁用环境变量回退（小说引擎锁定模型：配置缺失应显式报错，
+    纪律⑰ 不静默换模型），查不到返回 None 由调用方 fail-loud。
+    exact_only=True 时只接受精确 model 匹配（锁定校验：无该模型接入点即返回 None，
+    不回退到 prefer_provider/默认接入点，纪律⑰）。
     """
     rows = (
         await db.execute(
@@ -64,6 +127,8 @@ async def resolve_chat_config(
         for row in rows:
             if (row.model or "").strip() == wanted and usable(row):
                 return make(row)
+        if exact_only:
+            return None  # 锁定语义：指定的模型必须存在可用接入点，否则显式失败
     if prefer_provider:
         wanted = prefer_provider.strip()
         for row in rows:
@@ -74,8 +139,8 @@ async def resolve_chat_config(
         if usable(row):
             return make(row)
 
-    # 回退：环境变量配置的对话模型
-    if settings.llm_model and settings.llm_base_url:
+    # 回退：环境变量配置的对话模型（no_env_fallback=True 时跳过，纪律⑰）
+    if not no_env_fallback and settings.llm_model and settings.llm_base_url:
         return {
             "model": settings.llm_model,
             "base_url": settings.llm_base_url.rstrip("/"),
@@ -94,41 +159,34 @@ async def chat(
     max_tokens: int = settings.llm_max_tokens,
     timeout: float = 120.0,
     reasoning_effort: str | None = None,
+    strict: bool = False,
 ) -> str | None:
-    """调用对话模型，返回回复文本；失败返回 None。
+    """调用对话模型，返回回复文本；失败返回 None（strict=True 时网络/HTTP 错误抛 ModelCallError）。
 
     温度与上下文解析：
     - temperature：显式传参优先，否则 settings.llm_temperature（全局默认）
-    - num_ctx（仅 Ollama）：cfg["num_ctx"] 优先，否则 settings.llm_context
-    - reasoning_effort（仅 DeepSeek）：传 REASONING_EFFORT_MAP 映射后的值
-      （"max"/"high"/"low"），None=不发送
+    - num_ctx/think（仅 Ollama）、reasoning_effort（仅 DeepSeek）：见 _build_request_body
     """
     eff_temp = temperature
     if eff_temp is None:
         eff_temp = settings.llm_temperature
-    eff_ctx = cfg.get("num_ctx") or settings.llm_context
 
     url = f"{cfg['base_url']}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
-    body: dict[str, Any] = {
-        "model": cfg["model"],
-        "messages": messages,
-        "max_tokens": max_tokens,
-    }
-    if eff_temp is not None:
-        body["temperature"] = eff_temp
-    if cfg.get("provider") == "ollama" and eff_ctx > 0:
-        body["num_ctx"] = eff_ctx
-    if reasoning_effort and cfg.get("provider") == "deepseek":
-        body["reasoning_effort"] = reasoning_effort
+    body = _build_request_body(cfg, messages, max_tokens, eff_temp, reasoning_effort, False)
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, headers=headers, json=body)
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        if strict:
+            raise ModelCallError(f"模型调用网络错误: {exc.__class__.__name__}") from exc
         return None
     if resp.status_code != 200:
+        if strict:
+            snippet = (resp.text or "")[:200]
+            raise ModelCallError(f"模型调用失败 HTTP {resp.status_code}: {snippet}")
         return None
     try:
         data = resp.json()
@@ -145,8 +203,9 @@ async def chat_stream(
     max_tokens: int = settings.llm_max_tokens,
     timeout: float = 300.0,
     reasoning_effort: str | None = None,
+    strict: bool = False,
 ):
-    """流式调用对话模型，逐段 yield 增量文本；网络失败静默停止（已 yield 部分仍有效）。
+    """流式调用对话模型，逐段 yield 增量文本；网络失败静默停止（strict=True 抛 ModelCallError）。
 
     兼容两种流格式：OpenAI SSE（data: {...} / data: [DONE]）与 Ollama NDJSON
     （每行一个 JSON，message.content）。
@@ -154,28 +213,23 @@ async def chat_stream(
     eff_temp = temperature
     if eff_temp is None:
         eff_temp = settings.llm_temperature
-    eff_ctx = cfg.get("num_ctx") or settings.llm_context
 
     url = f"{cfg['base_url']}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
-    body: dict[str, Any] = {
-        "model": cfg["model"],
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "stream": True,
-    }
-    if eff_temp is not None:
-        body["temperature"] = eff_temp
-    if cfg.get("provider") == "ollama" and eff_ctx > 0:
-        body["num_ctx"] = eff_ctx
-    if reasoning_effort and cfg.get("provider") == "deepseek":
-        body["reasoning_effort"] = reasoning_effort
+    body = _build_request_body(cfg, messages, max_tokens, eff_temp, reasoning_effort, True)
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             async with client.stream("POST", url, headers=headers, json=body) as resp:
                 if resp.status_code != 200:
+                    if strict:
+                        snippet = ""
+                        async for line in resp.aiter_lines():
+                            snippet = (snippet + line)[:200]
+                            if len(snippet) >= 200:
+                                break
+                        raise ModelCallError(f"模型流式调用失败 HTTP {resp.status_code}: {snippet}")
                     return
                 async for line in resp.aiter_lines():
                     if not line or not line.strip():
@@ -193,7 +247,9 @@ async def chat_stream(
                     piece = delta.get("content") or (obj.get("message") or {}).get("content")
                     if piece:
                         yield piece
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        if strict:
+            raise ModelCallError(f"模型流式网络错误: {exc.__class__.__name__}") from exc
         return
 
 
@@ -205,14 +261,12 @@ async def chat_json(
     max_tokens: int = 2048,
     timeout: float = 120.0,
     reasoning_effort: str | None = None,
+    strict: bool = False,
 ) -> Any | None:
-    """要求模型输出 JSON 对象；解析失败返回 None（调用方降级）。
-
-    解析策略：优先解析整段内容；若模型输出被 ```json 围栏包裹则剥掉再解析。
-    """
+    """要求模型输出 JSON 对象；解析失败返回 None（调用方降级）。strict 透传给 chat。"""
     content = await chat(
         messages, cfg=cfg, temperature=temperature, max_tokens=max_tokens,
-        timeout=timeout, reasoning_effort=reasoning_effort,
+        timeout=timeout, reasoning_effort=reasoning_effort, strict=strict,
     )
     if not content:
         return None
