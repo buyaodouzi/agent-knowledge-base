@@ -42,7 +42,6 @@ from app.models.knowledge_base import KnowledgeBase
 from app.models.llm_provider import LlmProvider
 from app.models.llm_usage_log import LlmUsageLog
 from app.models.message import Message
-from app.models.novel import NovelChapter, NovelCharacter, NovelFact, NovelForeshadow, NovelProject
 from app.models.orchestration import AgentOrchestration, OrchestrationMember, OrchestrationRun, OrchestrationStep
 from app.models.permission import Permission
 from app.models.recharge_log import RechargeLog
@@ -123,10 +122,4 @@ __all__ = [
     "OrchestrationMember",
     "OrchestrationRun",
     "OrchestrationStep",
-    # 小说创作台账
-    "NovelProject",
-    "NovelCharacter",
-    "NovelFact",
-    "NovelForeshadow",
-    "NovelChapter",
 ]

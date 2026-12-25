@@ -141,18 +141,6 @@ const routes = [
     component: () => import('@/views/AuditLogView.vue'),
     meta: { title: '审计日志' },
   },
-  {
-    path: '/novels',
-    name: 'novels',
-    component: () => import('@/views/NovelManageView.vue'),
-    meta: { title: '小说创作' },
-  },
-  {
-    path: '/novels/:id',
-    name: 'novel-detail',
-    component: () => import('@/views/NovelProjectView.vue'),
-    meta: { title: '小说台账' },
-  },
 ]
 
 const router = createRouter({

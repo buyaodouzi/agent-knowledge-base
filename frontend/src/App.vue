@@ -81,7 +81,6 @@ import {
   MagicStick,
   Memo,
   Monitor,
-  Notebook,
   Odometer,
   Reading,
   Search,
@@ -133,7 +132,6 @@ const menuItems: MenuItem[] = [
   { label: '额度管理', path: '/quota', icon: Coin },
   { label: '容器管理', path: '/containers', icon: Box },
   { label: '审计日志', path: '/audit-logs', icon: DocumentChecked },
-  { label: '小说创作', path: '/novels', icon: Notebook },
   {
     label: '监控中心',
     icon: Monitor,

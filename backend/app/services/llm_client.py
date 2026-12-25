@@ -111,61 +111,6 @@ async def chat(
         return None
 
 
-async def chat_stream(
-    messages: list[dict],
-    *,
-    cfg: dict[str, Any],
-    temperature: float | None = None,
-    max_tokens: int = settings.llm_max_tokens,
-    timeout: float = 300.0,
-):
-    """流式调用对话模型，逐段 yield 文本；失败直接停止（调用方降级）。
-
-    与 chat() 相同的温度/上下文解析。yield 值为 str（文本片段）。
-    """
-    eff_temp = temperature
-    if eff_temp is None:
-        eff_temp = settings.llm_temperature
-    eff_ctx = cfg.get("num_ctx") or settings.llm_context
-
-    url = f"{cfg['base_url']}/chat/completions"
-    headers = {"Content-Type": "application/json"}
-    if cfg.get("api_key"):
-        headers["Authorization"] = f"Bearer {cfg['api_key']}"
-    body: dict[str, Any] = {
-        "model": cfg["model"],
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "stream": True,
-    }
-    if eff_temp is not None:
-        body["temperature"] = eff_temp
-    if cfg.get("provider") == "ollama" and eff_ctx > 0:
-        body["num_ctx"] = eff_ctx
-
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            async with client.stream("POST", url, headers=headers, json=body) as resp:
-                if resp.status_code != 200:
-                    return
-                async for line in resp.aiter_lines():
-                    if not line or not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        obj = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
-                    delta = (obj.get("choices") or [{}])[0].get("delta") or {}
-                    piece = delta.get("content")
-                    if piece:
-                        yield piece
-    except httpx.HTTPError:
-        return
-
-
 async def chat_json(
     messages: list[dict],
     *,
