@@ -1,4 +1,4 @@
-﻿<!-- OrchestrationView.vue —— 多 Agent 编排：指定主 Agent（分发）+ 子 Agent（执行）。 -->
+<!-- OrchestrationView.vue —— 多 Agent 编排：指定主 Agent（分发）+ 子 Agent（执行）。 -->
 <template>
   <div class="page">
     <div class="page-header">
@@ -63,13 +63,9 @@
               <el-select v-model="m.agent_id" placeholder="选择子 Agent" class="member-agent">
                 <el-option v-for="a in agents" :key="a.id" :label="a.name" :value="a.id" />
               </el-select>
-              <el-select v-model="m.role" class="member-role">
-                <el-option label="执行(worker)" value="worker" />
-                <el-option label="审核(reviewer)" value="reviewer" />
-              </el-select>
               <el-button link type="danger" @click="form.members.splice(i, 1)">移除</el-button>
             </div>
-            <el-button size="small" @click="form.members.push({ agent_id: 0, role: 'worker', order_seq: form.members.length })">
+            <el-button size="small" @click="form.members.push({ agent_id: 0, order_seq: form.members.length })">
               <el-icon><Plus /></el-icon> 添加子 Agent
             </el-button>
           </div>
@@ -231,7 +227,7 @@ async function openEdit(row: OrchestrationBrief) {
   Object.assign(form, {
     name: d.name, description: d.description ?? '', supervisor_agent_id: d.supervisor_agent_id,
     budget_points: d.budget_points, human_review: d.human_review, enabled: d.enabled,
-    members: d.members.map((m) => ({ agent_id: m.agent_id, role: m.role, order_seq: m.order_seq })),
+    members: d.members.map((m) => ({ agent_id: m.agent_id, order_seq: m.order_seq })),
   })
   dialogVisible.value = true
 }
@@ -255,7 +251,7 @@ async function save() {
       budget_points: form.budget_points,
       human_review: form.human_review,
       enabled: form.enabled,
-      members: validMembers.map((m, i) => ({ agent_id: m.agent_id, role: m.role, order_seq: i })),
+      members: validMembers.map((m, i) => ({ agent_id: m.agent_id, order_seq: i })),
     }
     if (editingId.value) {
       await updateOrchestration(editingId.value, payload)
@@ -339,8 +335,8 @@ onMounted(load)
 .field-hint { font-size: 12px; color: var(--el-text-color-secondary); margin-left: 8px; }
 .member-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .member-row { display: flex; align-items: center; gap: 8px; }
-.member-agent { flex: 1; }
-.member-role { width: 160px; }
+/* 提高特异性，压过全局 .el-dialog .el-form-item .el-select{width:100%}，否则选中内容显示不出来 */
+.member-list .member-row .member-agent.el-select { flex: 1 1 0%; width: auto; min-width: 0; }
 
 /* 运行记录 */
 .run-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 12px; }

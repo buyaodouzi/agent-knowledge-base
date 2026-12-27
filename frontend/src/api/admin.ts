@@ -676,7 +676,7 @@ export interface OrchestrationPayload {
   budget_points?: number
   human_review?: number
   enabled?: number
-  members: { agent_id: number; role: string; order_seq: number; enabled?: number }[]
+  members: { agent_id: number; order_seq: number; enabled?: number }[]
 }
 export function listOrchestrations() {
   return http.get<OrchestrationBrief[]>('/orchestrations').then((r) => r.data)
