@@ -1,11 +1,12 @@
-"""test_agents.py —— Agent CRUD：单查端点注册 + _to_out 序列化。"""
+"""test_agents.py —— Agent CRUD：单查端点注册 + _to_out 序列化 + 用户-Agent 分配。"""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.api.v1 import agents
-from app.models import Agent
+from app.api.v1 import agents, users
+from app.db.base import Base
+from app.models import Agent, UserAgent
 
 
 def test_agents_router_has_get_route():
@@ -37,3 +38,12 @@ def test_to_out_serializes_agent():
     assert out.mcp_ids == []
     assert out.kb_ids == []
     assert out.is_default is False
+
+
+def test_user_agent_registered():
+    assert "user_agent" in Base.metadata.tables
+
+
+def test_users_router_has_agent_routes():
+    paths = [getattr(r, "path", "") for r in users.router.routes]
+    assert "/{user_id}/agents" in paths

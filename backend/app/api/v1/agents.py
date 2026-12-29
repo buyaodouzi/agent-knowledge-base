@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user
 from app.db.session import get_db
-from app.models import Agent, UserLogin
+from app.models import Agent, UserAgent, UserLogin
 from app.schemas.admin import AgentIn, AgentOut
 
 router = APIRouter()
@@ -30,10 +30,21 @@ def _to_out(a: Agent) -> AgentOut:
 
 @router.get("", response_model=list[AgentOut])
 async def list_agents(
+    username: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: UserLogin = Depends(get_current_admin_user),
 ) -> list[AgentOut]:
-    rows = (await db.execute(select(Agent).order_by(Agent.id))).scalars().all()
+    stmt = select(Agent).order_by(Agent.id)
+    if username is not None:
+        user = (
+            await db.execute(select(UserLogin).where(UserLogin.username == username))
+        ).scalar_one_or_none()
+        if user is None:
+            return []
+        stmt = stmt.where(
+            Agent.id.in_(select(UserAgent.agent_id).where(UserAgent.user_id == user.id))
+        )
+    rows = (await db.execute(stmt)).scalars().all()
     return [_to_out(a) for a in rows]
 
 

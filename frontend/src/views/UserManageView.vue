@@ -46,7 +46,15 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="230">
+      <el-table-column label="Agent" min-width="220">
+        <template #default="{ row }">
+          <template v-if="row.agents?.length">
+            <el-tag v-for="a in row.agents" :key="a" size="small" class="model-tag">{{ a }}</el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="300">
         <template #default="{ row }">
           <el-button
             link
@@ -57,6 +65,7 @@
           </el-button>
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
           <el-button link type="primary" @click="openModel(row)">模型</el-button>
+          <el-button link type="primary" @click="openAgent(row)">Agent</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -101,6 +110,29 @@
         <el-button type="primary" @click="saveModels">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 分配 Agent 对话框 -->
+    <el-dialog v-model="agentVisible" title="分配 Agent" width="520px">
+      <p class="dialog-user">
+        用户：{{ agentUser?.name }}（{{ agentUser?.username }}）
+      </p>
+      <el-form label-width="55px">
+        <el-form-item label="Agent">
+          <el-select
+            v-model="editAgentIds"
+            multiple
+            placeholder="选择已启用的 Agent（可多选）"
+            style="width: 100%"
+          >
+            <el-option v-for="a in enabledAgents" :key="a.id" :label="a.name" :value="a.id" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="agentVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveAgents">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -110,10 +142,14 @@ import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 
 import {
+  getUserAgents,
   getUserModels,
+  listAgents,
   listLlmProviders,
+  setUserAgents,
   setUserModels,
   type AdminUser,
+  type Agent,
   type LlmProvider,
 } from '@/api/admin'
 import { useAdminStore } from '@/stores/admin'
@@ -136,6 +172,14 @@ const enabledModels = ref<LlmProvider[]>([])
 const modelVisible = ref(false)
 const modelUser = ref<AdminUser | null>(null)
 const editModelIds = ref<number[]>([])
+
+// 已启用的 Agent（来自后端 /agents，enabled=1）
+const enabledAgents = ref<Agent[]>([])
+
+// 分配 Agent 弹窗
+const agentVisible = ref(false)
+const agentUser = ref<AdminUser | null>(null)
+const editAgentIds = ref<number[]>([])
 
 const filteredUsers = computed(() => {
   const k = keyword.value.trim().toLowerCase()
@@ -189,6 +233,33 @@ async function saveModels() {
     await setUserModels(modelUser.value.id, editModelIds.value)
     ElMessage.success('已保存')
     modelVisible.value = false
+  } catch {
+    ElMessage.error('保存失败')
+  }
+}
+
+async function openAgent(row: AdminUser) {
+  agentUser.value = row
+  try {
+    const [all, assigned] = await Promise.all([
+      listAgents(),
+      getUserAgents(row.id),
+    ])
+    enabledAgents.value = all.filter((a) => a.enabled === 1)
+    editAgentIds.value = [...assigned]
+  } catch {
+    enabledAgents.value = []
+    editAgentIds.value = []
+  }
+  agentVisible.value = true
+}
+
+async function saveAgents() {
+  if (!agentUser.value) return
+  try {
+    await setUserAgents(agentUser.value.id, editAgentIds.value)
+    ElMessage.success('已保存')
+    agentVisible.value = false
   } catch {
     ElMessage.error('保存失败')
   }

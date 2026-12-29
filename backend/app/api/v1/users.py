@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user
 from app.db.session import get_db
-from app.models import LlmProvider, Role, UserInfo, UserLogin, UserModel, UserPlatform, UserRole
+from app.models import Agent, LlmProvider, Role, UserAgent, UserInfo, UserLogin, UserModel, UserPlatform, UserRole
 from app.schemas.admin import UserOut, UserWithModelsOut
 
 router = APIRouter()
@@ -22,6 +22,15 @@ async def _list_users(db: AsyncSession) -> list[UserOut]:
     models_by_user: dict[int, list[str]] = {}
     for user_id, model_name in model_rows:
         models_by_user.setdefault(user_id, []).append(model_name)
+    agent_rows = (
+        await db.execute(
+            select(UserAgent.user_id, Agent.name)
+            .join(Agent, Agent.id == UserAgent.agent_id)
+        )
+    ).all()
+    agents_by_user: dict[int, list[str]] = {}
+    for user_id, agent_name in agent_rows:
+        agents_by_user.setdefault(user_id, []).append(agent_name)
     result = []
     for u in rows:
         info = await db.get(UserInfo, u.id)
@@ -39,6 +48,7 @@ async def _list_users(db: AsyncSession) -> list[UserOut]:
                 role_ids=role_ids,
                 is_active=(platform.status == 1 if platform else True),
                 models=models_by_user.get(u.id, []),
+                agents=agents_by_user.get(u.id, []),
             )
         )
     return result
@@ -146,3 +156,38 @@ async def set_user_models(
         db.add(UserModel(user_id=user_id, llm_provider_id=mid))
     await db.commit()
     return model_ids
+
+
+@router.get("/{user_id}/agents", response_model=list[int])
+async def get_user_agents(
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> list[int]:
+    """查询用户已分配的 Agent ID 列表。"""
+    if await db.get(UserLogin, user_id) is None:
+        raise HTTPException(404, "用户不存在")
+    rows = (
+        await db.execute(select(UserAgent.agent_id).where(UserAgent.user_id == user_id))
+    ).scalars().all()
+    return list(rows)
+
+
+@router.put("/{user_id}/agents", response_model=list[int])
+async def set_user_agents(
+    user_id: int,
+    agent_ids: list[int],
+    db: AsyncSession = Depends(get_db),
+    current_user: UserLogin = Depends(get_current_admin_user),
+) -> list[int]:
+    """设置（替换）用户已分配的 Agent。"""
+    if await db.get(UserLogin, user_id) is None:
+        raise HTTPException(404, "用户不存在")
+    for aid in agent_ids:
+        if await db.get(Agent, aid) is None:
+            raise HTTPException(400, f"Agent {aid} 不存在")
+    await db.execute(delete(UserAgent).where(UserAgent.user_id == user_id))
+    for aid in agent_ids:
+        db.add(UserAgent(user_id=user_id, agent_id=aid))
+    await db.commit()
+    return agent_ids

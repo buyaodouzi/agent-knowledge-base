@@ -12,6 +12,7 @@ class UserOut(BaseModel):
     role_ids: list[int]
     is_active: bool
     models: list[str] = []
+    agents: list[str] = []
 
 
 class RoleOut(BaseModel):

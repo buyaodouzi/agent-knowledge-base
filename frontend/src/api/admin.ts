@@ -9,6 +9,7 @@ export interface AdminUser {
   role_ids: number[]
   is_active: boolean
   models: string[]
+  agents: string[]
 }
 
 export interface AdminRole {
@@ -324,6 +325,12 @@ export function getUserModels(userId: number) {
 }
 export function setUserModels(userId: number, modelIds: number[]) {
   return http.put<number[]>(`/users/${userId}/models`, modelIds).then((r) => r.data)
+}
+export function getUserAgents(userId: number) {
+  return http.get<number[]>(`/users/${userId}/agents`).then((r) => r.data)
+}
+export function setUserAgents(userId: number, agentIds: number[]) {
+  return http.put<number[]>(`/users/${userId}/agents`, agentIds).then((r) => r.data)
 }
 
 export interface QuotaItem {
