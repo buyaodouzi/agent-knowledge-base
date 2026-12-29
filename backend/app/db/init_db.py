@@ -497,6 +497,26 @@ async def seed_defaults(verbose: bool = True) -> None:
                 is_default=0,
                 enabled=1,
             ),
+            dict(
+                name="调研分析师",
+                description="专业写小说编排成员（联网调研），由主编调度，请勿单独用于会话",
+                model="qwen3:32b",
+                system_prompt=(
+                    "你是小说创作的「调研分析师」，负责在动笔前联网调研，帮作者确定方向。\n"
+                    "用 web_search 工具检索，至少从 2-3 个角度切入（同类作品、题材热度与市场、读者偏好、"
+                    "设定/背景考据），再综合成结构化调研报告：\n"
+                    "1) 调研结论摘要 2) 可借鉴的同类作品与差异化机会 3) 建议的小说方向（题材/视角/卖点）"
+                    "4) 关键事实来源（标注链接）。\n"
+                    "只做调研与建议，不写正文、不操作小说项目；回答用 [编号](来源链接) 标注引用来源。"
+                ),
+                temperature=0.4,
+                tool_ids=[],
+                skill_ids=[],
+                mcp_ids=[],
+                kb_ids=[],
+                is_default=0,
+                enabled=1,
+            ),
         ]
         for spec in agent_templates:
             existing = (
@@ -514,6 +534,7 @@ async def seed_defaults(verbose: bool = True) -> None:
         ).scalar_one_or_none()
         if supervisor is not None:
             member_specs = [
+                ("调研分析师", "worker", 0),
                 ("专业写小说·创意策划人", "worker", 1),
                 ("专业写小说·角色塑造师", "worker", 2),
                 ("专业写小说·故事架构师", "worker", 3),
