@@ -173,6 +173,25 @@ async def get_user_agents(
     return list(rows)
 
 
+async def _assign_agent_models(db: AsyncSession, user_id: int, agents: list[Agent]) -> None:
+    """把选中 Agent 所用模型追加分配给用户（增量，不覆盖/不删除既有模型分配）。"""
+    model_names = {a.model for a in agents if a and a.model}
+    if not model_names:
+        return
+    providers = (
+        await db.execute(select(LlmProvider).where(LlmProvider.model.in_(model_names)))
+    ).scalars().all()
+    existing = {
+        mid
+        for mid in (
+            await db.execute(select(UserModel.llm_provider_id).where(UserModel.user_id == user_id))
+        ).scalars()
+    }
+    for p in providers:
+        if p.id not in existing:
+            db.add(UserModel(user_id=user_id, llm_provider_id=p.id))
+
+
 @router.put("/{user_id}/agents", response_model=list[int])
 async def set_user_agents(
     user_id: int,
@@ -180,14 +199,18 @@ async def set_user_agents(
     db: AsyncSession = Depends(get_db),
     current_user: UserLogin = Depends(get_current_admin_user),
 ) -> list[int]:
-    """设置（替换）用户已分配的 Agent。"""
+    """设置（替换）用户已分配的 Agent，并自动追加分配这些 Agent 所用的模型。"""
     if await db.get(UserLogin, user_id) is None:
         raise HTTPException(404, "用户不存在")
+    agents: list[Agent] = []
     for aid in agent_ids:
-        if await db.get(Agent, aid) is None:
+        a = await db.get(Agent, aid)
+        if a is None:
             raise HTTPException(400, f"Agent {aid} 不存在")
+        agents.append(a)
     await db.execute(delete(UserAgent).where(UserAgent.user_id == user_id))
     for aid in agent_ids:
         db.add(UserAgent(user_id=user_id, agent_id=aid))
+    await _assign_agent_models(db, user_id, agents)
     await db.commit()
     return agent_ids

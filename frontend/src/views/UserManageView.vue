@@ -124,7 +124,17 @@
             placeholder="选择已启用的 Agent（可多选）"
             style="width: 100%"
           >
-            <el-option v-for="a in enabledAgents" :key="a.id" :label="a.name" :value="a.id" />
+            <el-option
+              v-for="a in enabledAgents"
+              :key="a.id"
+              :label="a.name"
+              :value="a.id"
+            >
+              <span class="agent-opt-name">{{ a.name }}</span>
+              <el-tag v-if="a.model" size="small" type="info" class="agent-opt-model">
+                {{ a.model }}
+              </el-tag>
+            </el-option>
           </el-select>
         </el-form-item>
       </el-form>
@@ -290,5 +300,11 @@ async function saveAgents() {
 .dialog-user {
   margin: 0 0 12px;
   color: var(--el-text-color-secondary);
+}
+.agent-opt-name {
+  margin-right: 8px;
+}
+.agent-opt-model {
+  margin-left: auto;
 }
 </style>
