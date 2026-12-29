@@ -38,6 +38,26 @@ def test_to_out_serializes_agent():
     assert out.mcp_ids == []
     assert out.kb_ids == []
     assert out.is_default is False
+    assert out.kind == "single"
+
+
+def test_to_out_kind_param():
+    a = Agent(
+        id=14,
+        name="专业写小说",
+        description=None,
+        model="qwen3:32b",
+        system_prompt="你是小说家",
+        temperature=0.3,
+        tool_ids=None,
+        skill_ids=None,
+        mcp_ids=None,
+        kb_ids=None,
+        is_default=0,
+        enabled=1,
+    )
+    assert agents._to_out(a, "supervisor").kind == "supervisor"
+    assert agents._to_out(a, "member").kind == "member"
 
 
 def test_user_agent_registered():

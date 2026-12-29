@@ -272,3 +272,4 @@ class AgentOut(BaseModel):
     kb_ids: list[int]
     is_default: bool
     enabled: int
+    kind: str = "single"  # single=单 Agent；supervisor=多 Agent 编排主控；member=多 Agent 编排成员

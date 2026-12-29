@@ -5,13 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin_user
 from app.db.session import get_db
-from app.models import Agent, UserAgent, UserLogin
+from app.models import Agent, AgentOrchestration, OrchestrationMember, UserAgent, UserLogin
 from app.schemas.admin import AgentIn, AgentOut
 
 router = APIRouter()
 
 
-def _to_out(a: Agent) -> AgentOut:
+def _to_out(a: Agent, kind: str = "single") -> AgentOut:
     return AgentOut(
         id=a.id,
         name=a.name,
@@ -25,7 +25,19 @@ def _to_out(a: Agent) -> AgentOut:
         kb_ids=a.kb_ids or [],
         is_default=bool(a.is_default),
         enabled=a.enabled,
+        kind=kind,
     )
+
+
+async def _agent_kinds(db: AsyncSession) -> tuple[set[int], set[int]]:
+    """返回 (主管 Agent id 集合, 成员 Agent id 集合)，用于区分单/多 Agent。"""
+    supervisors = set(
+        (await db.execute(select(AgentOrchestration.supervisor_agent_id))).scalars().all()
+    )
+    members = set(
+        (await db.execute(select(OrchestrationMember.agent_id))).scalars().all()
+    )
+    return supervisors, members
 
 
 @router.get("", response_model=list[AgentOut])
@@ -45,7 +57,16 @@ async def list_agents(
             Agent.id.in_(select(UserAgent.agent_id).where(UserAgent.user_id == user.id))
         )
     rows = (await db.execute(stmt)).scalars().all()
-    return [_to_out(a) for a in rows]
+    supervisors, members = await _agent_kinds(db)
+
+    def kind(aid: int) -> str:
+        if aid in supervisors:
+            return "supervisor"
+        if aid in members:
+            return "member"
+        return "single"
+
+    return [_to_out(a, kind(a.id)) for a in rows]
 
 
 @router.get("/{agent_id}", response_model=AgentOut)
@@ -57,7 +78,9 @@ async def get_agent(
     a = await db.get(Agent, agent_id)
     if a is None:
         raise HTTPException(404, "Agent 不存在")
-    return _to_out(a)
+    supervisors, members = await _agent_kinds(db)
+    kind = "supervisor" if agent_id in supervisors else ("member" if agent_id in members else "single")
+    return _to_out(a, kind)
 
 
 @router.post("", response_model=AgentOut)

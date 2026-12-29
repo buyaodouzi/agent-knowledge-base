@@ -131,7 +131,14 @@
               :value="a.id"
             >
               <span class="agent-opt-name">{{ a.name }}</span>
-              <el-tag v-if="a.model" size="small" type="info" class="agent-opt-model">
+              <el-tag
+                size="small"
+                :type="agentKindMeta(a.kind).type"
+                class="agent-opt-tag"
+              >
+                {{ agentKindMeta(a.kind).label }}
+              </el-tag>
+              <el-tag v-if="a.model" size="small" type="info" class="agent-opt-tag">
                 {{ a.model }}
               </el-tag>
             </el-option>
@@ -243,9 +250,16 @@ async function saveModels() {
     await setUserModels(modelUser.value.id, editModelIds.value)
     ElMessage.success('已保存')
     modelVisible.value = false
+    await store.reloadAdmin()
   } catch {
     ElMessage.error('保存失败')
   }
+}
+
+function agentKindMeta(kind: string): { type: string; label: string } {
+  if (kind === 'supervisor') return { type: 'warning', label: '多Agent·主控' }
+  if (kind === 'member') return { type: 'info', label: '多Agent·成员' }
+  return { type: 'success', label: '单Agent' }
 }
 
 async function openAgent(row: AdminUser) {
@@ -270,6 +284,7 @@ async function saveAgents() {
     await setUserAgents(agentUser.value.id, editAgentIds.value)
     ElMessage.success('已保存')
     agentVisible.value = false
+    await store.reloadAdmin()
   } catch {
     ElMessage.error('保存失败')
   }
@@ -304,7 +319,7 @@ async function saveAgents() {
 .agent-opt-name {
   margin-right: 8px;
 }
-.agent-opt-model {
-  margin-left: auto;
+.agent-opt-tag {
+  margin-right: 6px;
 }
 </style>

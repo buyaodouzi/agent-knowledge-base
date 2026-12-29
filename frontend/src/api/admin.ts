@@ -461,6 +461,7 @@ export interface Agent {
   kb_ids: number[]
   is_default: boolean
   enabled: number
+  kind: string
 }
 export interface AgentPayload {
   name: string

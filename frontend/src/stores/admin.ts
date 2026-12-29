@@ -125,6 +125,7 @@ export const useAdminStore = defineStore('admin', () => {
     mcps,
     loaded,
     loadAll,
+    reloadAdmin,
     roleName,
     permissionName,
     isPermissionActive,
