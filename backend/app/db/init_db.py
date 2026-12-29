@@ -106,6 +106,7 @@ async def seed_defaults(verbose: bool = True) -> None:
         EvalQuestion,
         EvalReport,
         KnowledgeBase,
+        LlmProvider,
         OrchestrationMember,
         Permission,
         Role,
@@ -113,6 +114,7 @@ async def seed_defaults(verbose: bool = True) -> None:
         UserCredential,
         UserInfo,
         UserLogin,
+        UserModel,
         UserPlatform,
         UserRole,
     )
@@ -570,6 +572,25 @@ async def seed_defaults(verbose: bool = True) -> None:
                         enabled=1,
                     )
                 )
+
+        # 模型分配种子（幂等）：把所有启用的 LLM 分配给所有用户，
+        # 否则助手平台 resolve_model 会因 UserModel 缺分配而 403 → 回退失效键报 401。
+        enabled_providers = (
+            await db.execute(
+                select(LlmProvider).where(
+                    LlmProvider.enabled == 1, LlmProvider.purpose == 1
+                )
+            )
+        ).scalars().all()
+        all_users = (await db.execute(select(UserLogin))).scalars().all()
+        if enabled_providers and all_users:
+            existing_pairs = set(
+                (await db.execute(select(UserModel.user_id, UserModel.llm_provider_id))).all()
+            )
+            for u in all_users:
+                for p in enabled_providers:
+                    if (u.id, p.id) not in existing_pairs:
+                        db.add(UserModel(user_id=u.id, llm_provider_id=p.id))
 
         await db.commit()
 
