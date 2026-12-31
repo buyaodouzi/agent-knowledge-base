@@ -351,7 +351,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说",
                 description="专业长篇小说创作主编调度员：管理状态机进度、人在环确认、调度 7 个环节 Agent",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是「专业写小说」的主编调度员，负责整本书的创作调度，自己不直接写正文。\n"
                     "1. 用 novel_status 查看我的小说项目与当前进度；开新书用 novel_create；查阅设定台账用 novel_memory。\n"
@@ -374,7 +374,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说·创意策划人",
                 description="专业写小说编排成员（构思+深化构思），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是长篇小说「创意策划人」，负责构思与深化构思两个环节。\n"
                     "构思：确立主题、一句话梗概（logline）、故事前提、核心冲突。\n"
@@ -392,7 +392,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说·角色塑造师",
                 description="专业写小说编排成员（人物种子），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是「角色塑造师」，负责人物种子环节。\n"
                     "为每个主要人物建卡：姓名/身份/目标/障碍/成长弧线/性格/与其他人的关系/"
@@ -410,7 +410,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说·故事架构师",
                 description="专业写小说编排成员（全书规划），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是「故事架构师」，负责全书规划环节。\n"
                     "产出：主线（开端-发展-高潮-结局）、支线、分章规划（每章标题+钩子）、"
@@ -428,7 +428,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说·情节设计师",
                 description="专业写小说编排成员（章节框架），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是「情节设计师」，负责章节框架环节。\n"
                     "为当前章节产出：本章标题、章末钩子、本章高潮、本章目标、冲突设计、转折点、悬念、"
@@ -446,7 +446,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说·小说家",
                 description="专业写小说编排成员（初稿），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是「小说家」，负责初稿环节。\n"
                     "严格按本章框架、人物卡、已确立事实与伏笔状态写作。\n"
@@ -464,7 +464,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说·审稿编辑",
                 description="专业写小说编排成员（审查），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是「审稿编辑」，负责审查环节，独立于创作者。\n"
                     "逐段核查：与人物卡/世界事实/伏笔台账是否矛盾、情节逻辑、人物行为是否符合设定、文笔节奏。\n"
@@ -482,7 +482,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="专业写小说·定稿作家",
                 description="专业写小说编排成员（定稿），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是「定稿作家」，负责定稿环节。\n"
                     "依据审查清单修订正文，只改清单指出的问题；输出完整修订后的正文纯文本。\n"
@@ -500,7 +500,7 @@ async def seed_defaults(verbose: bool = True) -> None:
             dict(
                 name="调研分析师",
                 description="专业写小说编排成员（联网调研），由主编调度，请勿单独用于会话",
-                model="qwen3:32b",
+                model="qwen3:14b",
                 system_prompt=(
                     "你是小说创作的「调研分析师」，负责在动笔前联网调研，帮作者确定方向。\n"
                     "用 web_search 工具检索，至少从 2-3 个角度切入（同类作品、题材热度与市场、读者偏好、"
